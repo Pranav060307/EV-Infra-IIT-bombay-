@@ -1,717 +1,632 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  Sun, 
-  Zap, 
-  Battery, 
-  Truck, 
-  Clock, 
-  TrendingUp, 
-  ShieldCheck, 
-  AlertTriangle, 
-  Gauge, 
-  DollarSign, 
-  Layers, 
-  CheckCircle,
-  HelpCircle,
-  RefreshCw
+import {
+  Sun,
+  Zap,
+  Truck,
+  Clock,
+  ShieldCheck,
+  Gauge,
 } from 'lucide-react';
-import { 
-  calculateStationQueue, 
-  calculateSolarCanopyBESS, 
-  calculateV2GPeakShaving, 
-  calculateFreightMCS 
+import {
+  calculateStationQueue,
+  calculateSolarCanopyBESS,
+  calculateV2GPeakShaving,
+  calculateFreightMCS,
 } from '../services/cleanEnergyEngine';
+import PageHeader from '../components/common/PageHeader';
+import MetricCard from '../components/common/MetricCard';
+import ProvenanceBadge from '../components/common/ProvenanceBadge';
 
 export const GridAndCleanEnergyPage = () => {
-  const [activeTab, setActiveTab] = useState('queuing'); // 'queuing' | 'solar' | 'v2g' | 'freight'
+  const [activeTab, setActiveTab] = useState('queuing');
 
-  // Tab 1: Queuing States
+  // Tab 1: Erlang-C Queueing
   const [arrivalRate, setArrivalRate] = useState(10);
   const [chargerPower, setChargerPower] = useState(60);
   const [gunCount, setGunCount] = useState(4);
   const [batterySize, setBatterySize] = useState(45);
 
-  // Tab 2: Solar + BESS States
+  // Tab 2: Solar Canopy + BESS
   const [canopyFootprintM2, setCanopyFootprintM2] = useState(1200);
   const [bessCapacity, setBessCapacity] = useState(250);
   const [dailyStationKWh, setDailyStationKWh] = useState(1800);
-  const [tariffRate, setTariffRate] = useState(9.50);
+  const [tariffRate, setTariffRate] = useState(9.5);
 
-  // Tab 3: V2G States
+  // Tab 3: V2G Peak Shaving
   const [v2gRegion, setV2gRegion] = useState('Pune Agglomeration');
-  const [v2gFleetSize, setV2gFleetSize] = useState(38500);
+  const [v2gFleetSize, setV2gFleetSize] = useState(52890);
   const [participationPct, setParticipationPct] = useState(12);
-  const [dischargeDepthPct, setDischargeDepthPct] = useState(15);
+  const [dischargeDepthPct, setDischargeDepthPct] = useState(12);
 
-  // Tab 4: Heavy-Duty Freight MCS States
+  // Tab 4: Heavy-Duty Freight MCS
   const [truckCorridor, setTruckCorridor] = useState('Samruddhi Mahamarg (Nagpur–Mumbai)');
   const [dailyTrucks, setDailyTrucks] = useState(220);
   const [mcsPowerKW, setMcsPowerKW] = useState(1200);
 
-  // Calculations
+  const avgSessionEnergyKWh = Math.round(batterySize * 0.65);
+
   const queueResult = useMemo(() => {
     return calculateStationQueue({
       arrivalRatePerHour: arrivalRate,
+      numChargers: gunCount,
       chargerPowerKW: chargerPower,
-      numGuns: gunCount,
-      avgBatteryKWh: batterySize,
-      startSocPct: 20,
-      targetSocPct: 80
+      avgSessionEnergyKWh,
+      maxQueueSlots: 12,
     });
-  }, [arrivalRate, chargerPower, gunCount, batterySize]);
+  }, [arrivalRate, gunCount, chargerPower, avgSessionEnergyKWh]);
 
   const solarResult = useMemo(() => {
     return calculateSolarCanopyBESS({
       canopyAreaM2: canopyFootprintM2,
       bessCapacityKWh: bessCapacity,
       dailyStationDemandKWh: dailyStationKWh,
-      commercialTariffPerKWh: tariffRate
+      commercialTariffPerKWh: tariffRate,
     });
   }, [canopyFootprintM2, bessCapacity, dailyStationKWh, tariffRate]);
 
   const v2gResult = useMemo(() => {
     return calculateV2GPeakShaving({
-      region: v2gRegion,
-      registeredEvCount: v2gFleetSize,
-      participationPct,
-      dischargeDepthPct,
-      v2gPowerKW: 11.0
+      regionName: v2gRegion,
+      totalEv4WCount: v2gFleetSize,
+      v2gParticipationPct: participationPct,
+      maxDischargeDoDPct: dischargeDepthPct,
     });
   }, [v2gRegion, v2gFleetSize, participationPct, dischargeDepthPct]);
+
+  const freightLengthKm = truckCorridor.includes('NH-48') ? 380.0 : 701.0;
 
   const freightResult = useMemo(() => {
     return calculateFreightMCS({
       corridorName: truckCorridor,
-      corridorLengthKm: 701.0,
-      dailyElectricTrucks: dailyTrucks,
-      avgTruckBatteryKWh: 500.0,
-      mcsGunPowerKW: mcsPowerKW
+      dailyFreightTrucks: dailyTrucks,
+      corridorLengthKm: freightLengthKm,
+      truckBatteryKWh: 540.0,
+      mcsPowerKW,
     });
-  }, [truckCorridor, dailyTrucks, mcsPowerKW]);
+  }, [truckCorridor, dailyTrucks, freightLengthKm, mcsPowerKW]);
 
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Title & Context Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-navy-800">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-accent-green/15 text-accent-green rounded border border-accent-green/30 font-mono">
-              Decarbonization & Grid Stress
-            </span>
-            <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-navy-800 text-slate-300 rounded border border-navy-700 font-mono">
-              Erlang-C & MNRE Solar
-            </span>
+      <PageHeader
+        title="Grid Impact, Clean Energy & Station Queueing Modeler"
+        subtitle="Analytical capacity modeling via M/M/c/K Erlang-C queue wait latency, Solar PV Canopy + LFP BESS peak-shaving economics (CRF WACC 8.5%), V2G urban transformer relief, and Megawatt Charging (MCS) corridor planning."
+        scope="DisCom Feeder Sizing & Station Engineering"
+        sourceLabel="MSEDCL HT Tariff Reference, MNRE Irradiance, CEA Emission Factor"
+        freshness="Engineering Model v1.0"
+        sourceType="MODELLED"
+        badges={<ProvenanceBadge type="SCENARIO" compact />}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5 bg-surface p-1 rounded border border-line text-xs">
+            {[
+              { id: 'queuing', label: 'Erlang-C Queueing', icon: Clock },
+              { id: 'solar', label: 'Solar + BESS', icon: Sun },
+              { id: 'v2g', label: 'V2G Peak Shaving', icon: Zap },
+              { id: 'freight', label: 'Freight MCS', icon: Truck },
+            ].map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`px-3 py-1.5 rounded font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    activeTab === t.id
+                      ? 'bg-gov-blue text-white'
+                      : 'text-ink-secondary hover:text-ink hover:bg-surface-muted'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
           </div>
-          <h1 className="text-xl md:text-2xl font-black text-white tracking-tight mt-1">
-            Grid Impact, Clean Energy & Station Congestion Modeler
-          </h1>
-          <p className="text-xs text-muted-grey mt-0.5 max-w-3xl leading-relaxed">
-            Rigorous mathematical modeling of station wait-time queues via <span className="text-slate-200 font-mono">M/M/c/K</span> Erlang theory, 
-            solar PV canopy + BESS co-location feasibility, Vehicle-to-Grid (V2G) peak shaving, and Megawatt Charging (MCS) for freight corridors.
-          </p>
-        </div>
+        }
+      />
 
-        {/* Tab Switcher */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-navy-900 p-1.5 rounded-xl border border-navy-800">
-          <button
-            onClick={() => setActiveTab('queuing')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
-              activeTab === 'queuing' ? 'bg-accent-teal text-navy-950 font-bold shadow-xs' : 'text-slate-300 hover:text-white hover:bg-navy-800'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            Queuing Congestion
-          </button>
-          <button
-            onClick={() => setActiveTab('solar')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
-              activeTab === 'solar' ? 'bg-accent-amber text-navy-950 font-bold shadow-xs' : 'text-slate-300 hover:text-white hover:bg-navy-800'
-            }`}
-          >
-            <Sun className="w-3.5 h-3.5" />
-            Solar + BESS
-          </button>
-          <button
-            onClick={() => setActiveTab('v2g')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
-              activeTab === 'v2g' ? 'bg-accent-green text-navy-950 font-bold shadow-xs' : 'text-slate-300 hover:text-white hover:bg-navy-800'
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" />
-            V2G Peak Shaving
-          </button>
-          <button
-            onClick={() => setActiveTab('freight')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
-              activeTab === 'freight' ? 'bg-sky-500 text-navy-950 font-bold shadow-xs' : 'text-slate-300 hover:text-white hover:bg-navy-800'
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5" />
-            Megawatt Freight (MCS)
-          </button>
-        </div>
-      </div>
-
-      {/* ==================================================================== */}
-      {/* TAB 1: QUEUING THEORY & STATION CONGESTION ENGINE */}
-      {/* ==================================================================== */}
+      {/* TAB 1: ERLANG-C QUEUEING */}
       {activeTab === 'queuing' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Input Controls */}
-            <div className="lg:col-span-1 p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-4">
-              <div className="flex items-center justify-between border-b border-navy-800 pb-2">
-                <span className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-1.5">
-                  <Gauge className="w-3.5 h-3.5 text-accent-teal" />
-                  Erlang-C Parameters
-                </span>
-                <span className="text-[10px] text-muted-grey font-mono">M/M/c/K Model</span>
-              </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="gov-card p-4 space-y-4 h-fit">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <span className="text-xs font-bold text-ink uppercase font-mono flex items-center gap-1.5">
+                <Gauge className="w-3.5 h-3.5 text-gov-blue" />
+                M/M/c/K Queue Controls
+              </span>
+              <ProvenanceBadge type="MODELLED" compact />
+            </div>
 
-              {/* Arrival Rate */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">Arrival Rate (&lambda;):</span>
-                  <span className="text-white font-mono font-bold">{arrivalRate} EVs / hour</span>
-                </div>
-                <input 
-                  type="range"
-                  min="2"
-                  max="25"
-                  step="1"
-                  value={arrivalRate}
-                  onChange={(e) => setArrivalRate(Number(e.target.value))}
-                  className="w-full accent-accent-teal h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
-                <div className="flex justify-between text-[9px] text-muted-grey">
-                  <span>2 (Late Night)</span>
-                  <span>10 (Afternoon)</span>
-                  <span>25 (Rush Hour Peak)</span>
-                </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">Arrival Rate (&lambda;)</span>
+                <span className="font-mono font-bold text-ink">{arrivalRate} EVs / hr</span>
               </div>
+              <input
+                type="range"
+                min="2"
+                max="25"
+                step="1"
+                value={arrivalRate}
+                onChange={(e) => setArrivalRate(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
 
-              {/* Number of Parallel Guns */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">Parallel Charging Guns (c):</span>
-                  <span className="text-accent-teal font-mono font-bold">{gunCount} Dispensers</span>
-                </div>
-                <input 
-                  type="range"
-                  min="1"
-                  max="12"
-                  step="1"
-                  value={gunCount}
-                  onChange={(e) => setGunCount(Number(e.target.value))}
-                  className="w-full accent-accent-teal h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">Parallel Charging Bays (c)</span>
+                <span className="font-mono font-bold text-gov-blue">{gunCount} bays</span>
               </div>
+              <input
+                type="range"
+                min="1"
+                max="12"
+                step="1"
+                value={gunCount}
+                onChange={(e) => setGunCount(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
 
-              {/* Gun Power */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] text-slate-300">Rated Power per Gun:</label>
-                <div className="grid grid-cols-4 gap-1">
-                  {[30, 60, 120, 240].map(kw => (
-                    <button
-                      key={kw}
-                      onClick={() => setChargerPower(kw)}
-                      className={`py-1 text-[10px] font-mono rounded border transition-colors ${
-                        chargerPower === kw
-                          ? 'bg-accent-teal/20 border-accent-teal text-white font-bold'
-                          : 'border-navy-700 bg-navy-950 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {kw} kW
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Battery Size */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">Avg Fleet Battery:</span>
-                  <span className="text-white font-mono">{batterySize} kWh</span>
-                </div>
-                <input 
-                  type="range"
-                  min="30"
-                  max="100"
-                  step="5"
-                  value={batterySize}
-                  onChange={(e) => setBatterySize(Number(e.target.value))}
-                  className="w-full accent-accent-teal h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
-              </div>
-
-              {/* Mathematical Formulation Note */}
-              <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 text-[10px] text-muted-grey space-y-1">
-                <div className="font-semibold text-slate-300">Erlang-C Formula:</div>
-                <div className="font-mono text-accent-teal">P_wait = [ (c&rho;)^c / (c!(1-&rho;)) ] &middot; P0</div>
-                <p>Calculates the probability that arriving drivers experience queuing delay based on service rate &mu; = 1/dwell time.</p>
+            <div className="space-y-1.5">
+              <label className="text-xs text-ink-secondary font-medium">Rated Power per Bay</label>
+              <div className="grid grid-cols-4 gap-1">
+                {[30, 60, 120, 240].map((kw) => (
+                  <button
+                    key={kw}
+                    onClick={() => setChargerPower(kw)}
+                    className={`py-1.5 text-[11px] font-mono rounded border transition-colors ${
+                      chargerPower === kw
+                        ? 'bg-gov-blue text-white border-gov-blue font-semibold'
+                        : 'bg-surface-muted border-line text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    {kw} kW
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Results Grid */}
-            <div className="lg:col-span-2 space-y-4">
-              {/* Congestion Alert Banner */}
-              <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${
-                queueResult.metrics.isUnstable 
-                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                  : queueResult.metrics.avgQueueWaitMinutes > 15
-                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                  : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-              }`}>
-                <div className="flex items-center gap-3">
-                  <Clock className="w-5 h-5 shrink-0" />
-                  <div>
-                    <div className="font-bold text-sm text-white">
-                      Station Status: {queueResult.metrics.congestionLevel}
-                    </div>
-                    <div className="text-[11px] opacity-90">
-                      Traffic Intensity (&rho;): {queueResult.metrics.trafficIntensityRho} &bull; Utilization: {queueResult.metrics.utilizationPct}%
-                    </div>
-                  </div>
-                </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">Avg Vehicle Battery</span>
+                <span className="font-mono font-bold text-ink">{batterySize} kWh ({avgSessionEnergyKWh} kWh session)</span>
+              </div>
+              <input
+                type="range"
+                min="30"
+                max="100"
+                step="5"
+                value={batterySize}
+                onChange={(e) => setBatterySize(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
+          </div>
 
-                <div className="text-right font-mono text-xs hidden sm:block">
-                  <span className="block text-[10px] uppercase opacity-75">Sizing Norm</span>
-                  <span className="font-bold text-white">Needs &ge; {queueResult.metrics.recommendedGuns} Guns</span>
+          <div className="lg:col-span-2 space-y-4">
+            <div
+              className={`gov-card p-4 border-l-4 flex flex-wrap items-center justify-between gap-3 ${
+                queueResult.queueMetrics.statusType === 'critical'
+                  ? 'border-l-gov-danger'
+                  : queueResult.queueMetrics.statusType === 'warning'
+                  ? 'border-l-gov-warning'
+                  : 'border-l-gov-green'
+              }`}
+            >
+              <div>
+                <div className="text-sm font-bold text-ink">{queueResult.queueMetrics.status}</div>
+                <div className="text-xs text-ink-secondary font-mono mt-0.5">
+                  Traffic Intensity (&rho;): {queueResult.queueMetrics.utilizationRho} &bull; Bay Utilization: {queueResult.queueMetrics.effectiveUtilizationPct}%
                 </div>
               </div>
-
-              {/* 4 Performance Indicators */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Wait Probability</span>
-                  <div className="text-xl font-bold text-white font-mono">{queueResult.metrics.waitProbabilityPct}%</div>
-                  <span className="text-[10px] text-muted-grey">P(Delay &gt; 0)</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Avg Queue Wait</span>
-                  <div className={`text-xl font-bold font-mono ${queueResult.metrics.avgQueueWaitMinutes > 15 ? 'text-rose-400' : 'text-accent-teal'}`}>
-                    {queueResult.metrics.avgQueueWaitMinutes} min
-                  </div>
-                  <span className="text-[10px] text-muted-grey">W_q in line</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Charging Service</span>
-                  <div className="text-xl font-bold text-white font-mono">{queueResult.inputs.serviceTimeMinutes} min</div>
-                  <span className="text-[10px] text-muted-grey">20% to 80% SoC</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Total Turnaround</span>
-                  <div className="text-xl font-bold text-accent-green font-mono">{queueResult.metrics.totalDwellMinutes} min</div>
-                  <span className="text-[10px] text-muted-grey">Wait + Charge</span>
+              <div className="text-right font-mono text-xs">
+                <div className="text-[10px] uppercase text-ink-muted">Target Capacity Floor</div>
+                <div className="font-bold text-gov-blue">
+                  {queueResult.expansionRecommendation.optimalTargetChargers} Dispensers
                 </div>
               </div>
+            </div>
 
-              {/* Engineering Siting Insight Card */}
-              <div className="p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-2 text-xs">
-                <div className="font-bold text-white flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-accent-teal" />
-                  <span>IIT Bombay Techfest Jury Takeaway</span>
-                </div>
-                <p className="text-slate-300 leading-relaxed text-[11px]">
-                  Government tenders frequently specify a minimum of 2 guns per station to satisfy superficial guidelines. 
-                  However, Erlang-C queuing analysis reveals that when peak arrival &lambda; reaches {arrivalRate} vehicles/hour, 
-                  a 2-gun 60 kW station suffers mathematically unavoidable queue lockup (&rho; &gt; 1.0), with drivers waiting 
-                  over 45 minutes. ChargeAtlas India's smart recommender incorporates Erlang-C capacity planning to size 
-                  expressway and urban candidate parcels with a minimum of <strong>{queueResult.metrics.recommendedGuns} parallel dispensers</strong> 
-                  to guarantee queuing wait times remain below 10 minutes.
-                </p>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <MetricCard
+                title="Wait Probability"
+                value={`${queueResult.queueMetrics.probabilityOfWaitPct}%`}
+                subtitle="P(delay > 0)"
+                icon={Clock}
+                sourceType="MODELLED"
+              />
+              <MetricCard
+                title="Avg Queue Wait"
+                value={queueResult.queueMetrics.avgWaitMinutes}
+                unit="min"
+                subtitle="Expected line delay"
+                icon={Gauge}
+                alertType={queueResult.queueMetrics.avgWaitMinutes > 15 ? 'danger' : 'success'}
+                sourceType="MODELLED"
+              />
+              <MetricCard
+                title="Charge Duration"
+                value={queueResult.serviceProfile.avgChargeDurationMinutes}
+                unit="min"
+                subtitle={`${avgSessionEnergyKWh} kWh @ 90% eff.`}
+                icon={Zap}
+                sourceType="CALCULATED"
+              />
+              <MetricCard
+                title="Total Turnaround"
+                value={queueResult.queueMetrics.totalTurnaroundMinutes}
+                unit="min"
+                subtitle={`Max ${queueResult.serviceProfile.maxStationCapacityVehiclesHr} EV/hr`}
+                icon={ShieldCheck}
+                alertType="success"
+                sourceType="MODELLED"
+              />
+            </div>
+
+            <div className="gov-card p-4 text-xs text-ink-secondary space-y-1.5">
+              <div className="font-bold text-ink">Capacity Sizing Recommendation</div>
+              <p>{queueResult.expansionRecommendation.advice}</p>
             </div>
           </div>
         </div>
       )}
 
-      {/* ==================================================================== */}
-      {/* TAB 2: SOLAR PV CANOPY + BESS TECHNO-ECONOMIC MODELER */}
-      {/* ==================================================================== */}
+      {/* TAB 2: SOLAR + BESS */}
       {activeTab === 'solar' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Input Controls */}
-            <div className="lg:col-span-1 p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-4">
-              <div className="flex items-center justify-between border-b border-navy-800 pb-2">
-                <span className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-1.5">
-                  <Sun className="w-3.5 h-3.5 text-accent-amber" />
-                  Canopy Sizing
-                </span>
-                <span className="text-[10px] text-muted-grey font-mono">MNRE Standards</span>
-              </div>
-
-              {/* Canopy Footprint */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">Parking Canopy Area:</span>
-                  <span className="text-accent-amber font-mono font-bold">{canopyFootprintM2} m&sup2;</span>
-                </div>
-                <input 
-                  type="range"
-                  min="300"
-                  max="3000"
-                  step="100"
-                  value={canopyFootprintM2}
-                  onChange={(e) => setCanopyFootprintM2(Number(e.target.value))}
-                  className="w-full accent-accent-amber h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
-                <div className="flex justify-between text-[9px] text-muted-grey">
-                  <span>300 m&sup2; (10 bays)</span>
-                  <span>1200 m&sup2; (40 bays)</span>
-                  <span>3000 m&sup2; (Hub)</span>
-                </div>
-              </div>
-
-              {/* BESS Battery Storage */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">BESS Storage Capacity:</span>
-                  <span className="text-white font-mono font-bold">{bessCapacity} kWh</span>
-                </div>
-                <input 
-                  type="range"
-                  min="50"
-                  max="600"
-                  step="25"
-                  value={bessCapacity}
-                  onChange={(e) => setBessCapacity(Number(e.target.value))}
-                  className="w-full accent-accent-amber h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
-                <div className="flex justify-between text-[9px] text-muted-grey">
-                  <span>50 kWh (Buffering)</span>
-                  <span>250 kWh (Peak Shave)</span>
-                  <span>600 kWh (Islanded)</span>
-                </div>
-              </div>
-
-              {/* Commercial Tariff */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">MSEDCL HT Tariff:</span>
-                  <span className="text-white font-mono font-bold">&pound;{tariffRate} / kWh</span>
-                </div>
-                <input 
-                  type="range"
-                  min="7.50"
-                  max="12.50"
-                  step="0.50"
-                  value={tariffRate}
-                  onChange={(e) => setTariffRate(Number(e.target.value))}
-                  className="w-full accent-accent-amber h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
-              </div>
-
-              {/* Solar Insolation Badge */}
-              <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 text-[10px] text-muted-grey space-y-1">
-                <div className="font-semibold text-slate-300">Maharashtra Solar Benchmark:</div>
-                <p>MNRE National Solar R&D: 5.4 kWh/m&sup2;/day with 330 clear sunshine days in Vidarbha/Marathwada regions.</p>
-              </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="gov-card p-4 space-y-4 h-fit">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <span className="text-xs font-bold text-ink uppercase font-mono flex items-center gap-1.5">
+                <Sun className="w-3.5 h-3.5 text-gov-saffron" />
+                Solar Canopy &amp; BESS Sizing
+              </span>
+              <ProvenanceBadge type="SCENARIO" compact />
             </div>
 
-            {/* Results Grid */}
-            <div className="lg:col-span-2 space-y-4">
-              {/* 4 Financial & Clean Energy KPI Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Solar Capacity</span>
-                  <div className="text-xl font-bold text-accent-amber font-mono">{solarResult.systemSizing.solarKWp} kWp</div>
-                  <span className="text-[10px] text-muted-grey">Daily: {solarResult.systemSizing.dailySolarYieldKWh} kWh</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Levelized Cost (LCOE)</span>
-                  <div className="text-xl font-bold text-accent-green font-mono">&#8377;{solarResult.economics.levelizedCostPerKWh}</div>
-                  <span className="text-[10px] text-muted-grey">vs &#8377;{tariffRate} Grid</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Annual Savings</span>
-                  <div className="text-xl font-bold text-white font-mono">&#8377;{solarResult.economics.annualSavingsLakhs} Lakhs</div>
-                  <span className="text-[10px] text-muted-grey">Payback: {solarResult.economics.paybackYears} yrs</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">CO2 Decarbonization</span>
-                  <div className="text-xl font-bold text-accent-teal font-mono">{solarResult.environmental.annualCO2AbatedTonnes} T/yr</div>
-                  <span className="text-[10px] text-muted-grey">{solarResult.environmental.equivalentTreesPlanted} trees equiv.</span>
-                </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">Canopy Footprint</span>
+                <span className="font-mono font-bold text-ink">{canopyFootprintM2} m&sup2;</span>
               </div>
+              <input
+                type="range"
+                min="300"
+                max="3000"
+                step="100"
+                value={canopyFootprintM2}
+                onChange={(e) => setCanopyFootprintM2(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
 
-              {/* Detailed Techno-Economic Breakdown */}
-              <div className="p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-3">
-                <h3 className="text-sm font-bold text-white flex items-center justify-between">
-                  <span>Techno-Economic Investment Summary</span>
-                  <span className="text-[10px] font-mono text-accent-amber">Total CapEx: &#8377;{solarResult.economics.totalCapexLakhs} Lakhs</span>
-                </h3>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">LFP BESS Storage</span>
+                <span className="font-mono font-bold text-ink">{bessCapacity} kWh</span>
+              </div>
+              <input
+                type="range"
+                min="50"
+                max="600"
+                step="25"
+                value={bessCapacity}
+                onChange={(e) => setBessCapacity(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
-                    <span className="text-[10px] text-muted-grey uppercase">Solar Canopy CapEx</span>
-                    <div className="text-base font-bold text-white font-mono">&#8377;{solarResult.economics.solarCapexLakhs} Lakhs</div>
-                    <span className="text-[9px] text-muted-grey">&#8377;42,000 / kWp installed</span>
-                  </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">Daily Station Load</span>
+                <span className="font-mono font-bold text-ink">{dailyStationKWh} kWh</span>
+              </div>
+              <input
+                type="range"
+                min="600"
+                max="3600"
+                step="100"
+                value={dailyStationKWh}
+                onChange={(e) => setDailyStationKWh(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
 
-                  <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
-                    <span className="text-[10px] text-muted-grey uppercase">BESS Battery CapEx</span>
-                    <div className="text-base font-bold text-white font-mono">&#8377;{solarResult.economics.bessCapexLakhs} Lakhs</div>
-                    <span className="text-[9px] text-muted-grey">&#8377;22,000 / kWh LFP cells</span>
-                  </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">MSEDCL HT Tariff</span>
+                <span className="font-mono font-bold text-gov-blue">&#8377;{tariffRate.toFixed(2)} / kWh</span>
+              </div>
+              <input
+                type="range"
+                min="7.5"
+                max="12.5"
+                step="0.5"
+                value={tariffRate}
+                onChange={(e) => setTariffRate(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
+          </div>
 
-                  <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
-                    <span className="text-[10px] text-muted-grey uppercase">Green Self-Sufficiency</span>
-                    <div className="text-base font-bold text-accent-green font-mono">{solarResult.environmental.greenSelfSufficiencyPct}%</div>
-                    <span className="text-[9px] text-muted-grey">Solar + BESS of station load</span>
-                  </div>
+          <div className="lg:col-span-2 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <MetricCard
+                title="Solar PV Array"
+                value={solarResult.systemSizing.solarKWp}
+                unit="kWp"
+                subtitle={`${solarResult.systemSizing.dailySolarYieldKWh} kWh/d yield`}
+                icon={Sun}
+                alertType="warning"
+                sourceType="MODELLED"
+              />
+              <MetricCard
+                title="Dynamic CRF LCOE"
+                value={`₹${solarResult.economics.levelizedCostPerKWh}`}
+                unit="/ kWh"
+                subtitle={`vs ₹${tariffRate.toFixed(2)} Grid Tariff`}
+                icon={Zap}
+                alertType="success"
+                sourceType="MODELLED"
+              />
+              <MetricCard
+                title="Net Annual Savings"
+                value={`₹${solarResult.economics.annualSavingsLakhs}`}
+                unit="Lakh/yr"
+                subtitle={`Payback: ${solarResult.economics.paybackYears} yrs`}
+                icon={Gauge}
+                sourceType="SCENARIO"
+              />
+              <MetricCard
+                title="Annual CO2 Abated"
+                value={solarResult.environmental.annualCO2AbatedTonnes}
+                unit="tCO2/yr"
+                subtitle="CEA 0.82 kg/kWh grid factor"
+                icon={ShieldCheck}
+                alertType="success"
+                sourceType="CALCULATED"
+              />
+            </div>
+
+            <div className="gov-card p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-ink">CapEx &amp; Evening Peak Self-Sufficiency Breakdown</h3>
+                <span className="text-xs font-mono font-bold text-gov-blue">
+                  Total CapEx: &#8377;{solarResult.economics.totalCapexLakhs} Lakhs
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="gov-card-muted p-3">
+                  <div className="text-ink-muted font-mono text-[10px] uppercase">Solar PV CapEx</div>
+                  <div className="text-base font-bold font-mono text-ink mt-1">&#8377;{solarResult.economics.solarCapexLakhs} L</div>
+                  <div className="text-[10px] text-ink-muted">&#8377;42,000 / kWp benchmark</div>
                 </div>
-
-                <p className="text-[11px] text-slate-400 leading-relaxed pt-2">
-                  Co-locating a {solarResult.systemSizing.solarKWp} kWp solar canopy with a {bessCapacity} kWh BESS 
-                  buffers daytime solar energy to serve high-tariff evening peak EV charging (6:00 PM – 10:00 PM), 
-                  delivering power at an LCOE of &#8377;{solarResult.economics.levelizedCostPerKWh}/kWh compared to MSEDCL's commercial 
-                  rate of &#8377;{tariffRate}/kWh and generating a simple capital payback in {solarResult.economics.paybackYears} years.
-                </p>
+                <div className="gov-card-muted p-3">
+                  <div className="text-ink-muted font-mono text-[10px] uppercase">BESS CapEx</div>
+                  <div className="text-base font-bold font-mono text-ink mt-1">&#8377;{solarResult.economics.bessCapexLakhs} L</div>
+                  <div className="text-[10px] text-ink-muted">&#8377;22,000 / kWh LFP bank</div>
+                </div>
+                <div className="gov-card-muted p-3">
+                  <div className="text-ink-muted font-mono text-[10px] uppercase">Green Self-Sufficiency</div>
+                  <div className="text-base font-bold font-mono text-gov-green mt-1">
+                    {solarResult.environmental.greenSelfSufficiencyPct}%
+                  </div>
+                  <div className="text-[10px] text-ink-muted">Peak + Daytime share</div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* ==================================================================== */}
-      {/* TAB 3: VEHICLE-TO-GRID (V2G) & VIRTUAL POWER PLANT (VPP) */}
-      {/* ==================================================================== */}
+      {/* TAB 3: V2G PEAK SHAVING */}
       {activeTab === 'v2g' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Input Controls */}
-            <div className="lg:col-span-1 p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-4">
-              <div className="flex items-center justify-between border-b border-navy-800 pb-2">
-                <span className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-accent-green" />
-                  V2G Parameters
-                </span>
-                <span className="text-[10px] text-muted-grey font-mono">DisCom Peak Window</span>
-              </div>
-
-              {/* Region Selector */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] text-slate-300">Target Urban Cluster:</label>
-                <select
-                  value={v2gRegion}
-                  onChange={(e) => {
-                    const r = e.target.value;
-                    setV2gRegion(r);
-                    if (r === 'Pune Agglomeration') setV2gFleetSize(38500);
-                    else if (r === 'Mumbai MMR') setV2gFleetSize(52000);
-                    else setV2gFleetSize(14200);
-                  }}
-                  className="w-full bg-navy-950 border border-navy-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-accent-green"
-                >
-                  <option value="Pune Agglomeration">Pune Agglomeration (38,500 EVs)</option>
-                  <option value="Mumbai MMR">Mumbai MMR (52,000 EVs)</option>
-                  <option value="Nagpur NMC">Nagpur Municipal (14,200 EVs)</option>
-                </select>
-              </div>
-
-              {/* Participation Rate */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">Fleet Participation:</span>
-                  <span className="text-accent-green font-mono font-bold">{participationPct}%</span>
-                </div>
-                <input 
-                  type="range"
-                  min="5"
-                  max="30"
-                  step="1"
-                  value={participationPct}
-                  onChange={(e) => setParticipationPct(Number(e.target.value))}
-                  className="w-full accent-accent-green h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
-                <div className="flex justify-between text-[9px] text-muted-grey">
-                  <span>5% (Conservative)</span>
-                  <span>12% (Realistic)</span>
-                  <span>30% (Aggressive VPP)</span>
-                </div>
-              </div>
-
-              {/* Discharge Depth */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">Allowed DoD Discharge:</span>
-                  <span className="text-white font-mono font-bold">{dischargeDepthPct}%</span>
-                </div>
-                <input 
-                  type="range"
-                  min="5"
-                  max="25"
-                  step="1"
-                  value={dischargeDepthPct}
-                  onChange={(e) => setDischargeDepthPct(Number(e.target.value))}
-                  className="w-full accent-accent-green h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
-                <div className="text-[9px] text-muted-grey">Preserves battery health (&le;15% daily cycle)</div>
-              </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="gov-card p-4 space-y-4 h-fit">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <span className="text-xs font-bold text-ink uppercase font-mono flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-gov-green" />
+                V2G Virtual Power Plant
+              </span>
+              <ProvenanceBadge type="SCENARIO" compact />
             </div>
 
-            {/* V2G Results Grid */}
-            <div className="lg:col-span-2 space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Participating Fleet</span>
-                  <div className="text-xl font-bold text-white font-mono">{v2gResult.participatingVehicles.toLocaleString()} EVs</div>
-                  <span className="text-[10px] text-muted-grey">{participationPct}% of regional stock</span>
-                </div>
+            <div className="space-y-1.5">
+              <label className="text-xs text-ink-secondary font-medium">Urban Cluster</label>
+              <select
+                value={v2gRegion}
+                onChange={(e) => {
+                  const r = e.target.value;
+                  setV2gRegion(r);
+                  if (r === 'Pune Agglomeration') setV2gFleetSize(52890);
+                  else if (r === 'Mumbai MMR') setV2gFleetSize(68400);
+                  else setV2gFleetSize(18500);
+                }}
+                className="gov-input w-full px-2.5 py-1.5 text-xs"
+              >
+                <option value="Pune Agglomeration">Pune Agglomeration (52,890 4W EVs)</option>
+                <option value="Mumbai MMR">Mumbai MMR (68,400 4W EVs)</option>
+                <option value="Nagpur NMC">Nagpur Municipal (18,500 4W EVs)</option>
+              </select>
+            </div>
 
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Instantaneous Peak Power</span>
-                  <div className="text-xl font-bold text-accent-green font-mono">{v2gResult.metrics.instantaneousPeakPowerMW} MW</div>
-                  <span className="text-[10px] text-muted-grey">Virtual Power Plant injection</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">DisCom Savings</span>
-                  <div className="text-xl font-bold text-white font-mono">&#8377;{v2gResult.metrics.avoidedDisComCostCrores} Cr/yr</div>
-                  <span className="text-[10px] text-muted-grey">Avoided peaker purchases</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">EV Owner Dividend</span>
-                  <div className="text-xl font-bold text-accent-teal font-mono">&#8377;{v2gResult.metrics.annualOwnerDividendInr} / yr</div>
-                  <span className="text-[10px] text-muted-grey">ToD tariff payout</span>
-                </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">Fleet Participation</span>
+                <span className="font-mono font-bold text-gov-green">{participationPct}%</span>
               </div>
+              <input
+                type="range"
+                min="5"
+                max="30"
+                step="1"
+                value={participationPct}
+                onChange={(e) => setParticipationPct(Number(e.target.value))}
+                className="w-full accent-gov-green cursor-pointer"
+              />
+            </div>
 
-              <div className="p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-2 text-xs">
-                <div className="font-bold text-white flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-accent-green" />
-                  <span>Draft National Electricity Policy 2026 Alignment</span>
-                </div>
-                <p className="text-slate-300 leading-relaxed text-[11px]">
-                  During Maharashtra's peak evening window (6:00 PM – 9:30 PM), MSEDCL incurs expensive spot electricity purchases 
-                  exceeding &#8377;10.50/kWh. By aggregating {v2gResult.participatingVehicles.toLocaleString()} connected EVs in {v2gRegion}, 
-                  a Virtual Power Plant (VPP) injects up to <strong>{v2gResult.metrics.instantaneousPeakPowerMW} MW of instantaneous green capacity</strong> 
-                  back into the grid, saving DisComs &#8377;{v2gResult.metrics.avoidedDisComCostCrores} Crores annually while rewarding EV owners with an annual 
-                  arbitrage dividend of &#8377;{v2gResult.metrics.annualOwnerDividendInr}.
-                </p>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">Max Daily Discharge (DoD)</span>
+                <span className="font-mono font-bold text-ink">{dischargeDepthPct}%</span>
               </div>
+              <input
+                type="range"
+                min="5"
+                max="25"
+                step="1"
+                value={dischargeDepthPct}
+                onChange={(e) => setDischargeDepthPct(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-2 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <MetricCard
+                title="Enrolled 4W Fleet"
+                value={v2gResult.enrolledVehicles.toLocaleString()}
+                unit="EVs"
+                subtitle={`${participationPct}% participation`}
+                icon={Zap}
+                sourceType="SCENARIO"
+              />
+              <MetricCard
+                title="3-Hr Dispatchable Power"
+                value={v2gResult.gridImpact.sustainablePowerMW}
+                unit="MW"
+                subtitle={`${v2gResult.gridImpact.totalDispatchableMWh} MWh stored`}
+                icon={Gauge}
+                alertType="success"
+                sourceType="MODELLED"
+              />
+              <MetricCard
+                title="Evening Peak Relief"
+                value={`${v2gResult.gridImpact.peakReliefPct}%`}
+                subtitle={`${v2gResult.gridImpact.equivalent11kVFeedersRelieved} 11kV feeders`}
+                icon={ShieldCheck}
+                sourceType="MODELLED"
+              />
+              <MetricCard
+                title="Deferred CapEx Est."
+                value={`₹${v2gResult.gridImpact.deferredSubstationCapexCrores}`}
+                unit="Cr"
+                subtitle={`OpEx save: ₹${v2gResult.gridImpact.annualPeakerOpSavingsCrores} Cr/yr`}
+                icon={Sun}
+                alertType="warning"
+                sourceType="SCENARIO"
+              />
+            </div>
+
+            <div className="gov-card p-4 text-xs text-ink-secondary leading-relaxed">
+              <strong className="text-ink">Transformer Relief Analysis:</strong> Aggregating {v2gResult.enrolledVehicles.toLocaleString()} connected 4-wheelers in {v2gRegion} supplies up to <strong className="text-gov-green font-mono">{v2gResult.gridImpact.sustainablePowerMW} MW</strong> across the 3-hour evening DisCom peak, reducing peaker generation needs by roughly {v2gResult.gridImpact.peakReliefPct}%.
             </div>
           </div>
         </div>
       )}
 
-      {/* ==================================================================== */}
-      {/* TAB 4: HEAVY-DUTY FREIGHT & MEGAWATT CHARGING (MCS) */}
-      {/* ==================================================================== */}
+      {/* TAB 4: FREIGHT MCS */}
       {activeTab === 'freight' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Input Controls */}
-            <div className="lg:col-span-1 p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-4">
-              <div className="flex items-center justify-between border-b border-navy-800 pb-2">
-                <span className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-1.5">
-                  <Truck className="w-3.5 h-3.5 text-sky-400" />
-                  Freight Parameters
-                </span>
-                <span className="text-[10px] text-muted-grey font-mono">MoP Clause 3.1(c)</span>
-              </div>
-
-              {/* Corridor */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] text-slate-300">Freight Corridor:</label>
-                <select
-                  value={truckCorridor}
-                  onChange={(e) => setTruckCorridor(e.target.value)}
-                  className="w-full bg-navy-950 border border-navy-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
-                >
-                  <option value="Samruddhi Mahamarg (Nagpur–Mumbai)">Samruddhi Mahamarg (701 km)</option>
-                  <option value="NH-48 Golden Quadrilateral (Mumbai–Pune–Kolhapur)">NH-48 Golden Quadrilateral (380 km)</option>
-                </select>
-              </div>
-
-              {/* Daily Electric Trucks */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">Daily Electric Trucks:</span>
-                  <span className="text-sky-400 font-mono font-bold">{dailyTrucks} e-HDVs</span>
-                </div>
-                <input 
-                  type="range"
-                  min="50"
-                  max="600"
-                  step="10"
-                  value={dailyTrucks}
-                  onChange={(e) => setDailyTrucks(Number(e.target.value))}
-                  className="w-full accent-sky-500 h-1.5 bg-navy-800 rounded cursor-pointer"
-                />
-              </div>
-
-              {/* MCS Gun Power */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] text-slate-300">Megawatt Gun Standard:</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[750, 1200].map(p => (
-                    <button
-                      key={p}
-                      onClick={() => setMcsPowerKW(p)}
-                      className={`py-1.5 text-xs font-mono rounded border transition-colors ${
-                        mcsPowerKW === p
-                          ? 'bg-sky-500/20 border-sky-500 text-white font-bold'
-                          : 'border-navy-700 bg-navy-950 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {p === 1200 ? '1.2 MW (MCS Standard)' : '750 kW (Dual CCS)'}
-                    </button>
-                  ))}
-                </div>
-              </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="gov-card p-4 space-y-4 h-fit">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <span className="text-xs font-bold text-ink uppercase font-mono flex items-center gap-1.5">
+                <Truck className="w-3.5 h-3.5 text-gov-blue" />
+                Heavy-Duty MCS Controls
+              </span>
+              <span className="text-[10px] font-mono text-ink-muted">Cl. 11(1)(c) &amp; 12(7)</span>
             </div>
 
-            {/* Results Grid */}
-            <div className="lg:col-span-2 space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Required Hubs</span>
-                  <div className="text-xl font-bold text-white font-mono">{freightResult.infrastructure.requiredHubCount} Plazas</div>
-                  <span className="text-[10px] text-muted-grey">Both carriageways (100km)</span>
-                </div>
+            <div className="space-y-1.5">
+              <label className="text-xs text-ink-secondary font-medium">Freight Corridor</label>
+              <select
+                value={truckCorridor}
+                onChange={(e) => setTruckCorridor(e.target.value)}
+                className="gov-input w-full px-2.5 py-1.5 text-xs"
+              >
+                <option value="Samruddhi Mahamarg (Nagpur–Mumbai)">Samruddhi Mahamarg (701 km)</option>
+                <option value="NH-48 Golden Quadrilateral (Mumbai–Pune–Kolhapur)">NH-48 Corridor (380 km)</option>
+              </select>
+            </div>
 
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Substation Sizing</span>
-                  <div className="text-xl font-bold text-sky-400 font-mono">{freightResult.infrastructure.substationInterconnectionMva} MVA</div>
-                  <span className="text-[10px] text-muted-grey">Dedicated 33kV Line</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">MCS Dwell Time</span>
-                  <div className="text-xl font-bold text-accent-green font-mono">{freightResult.infrastructure.dwellTimeMinutes} min</div>
-                  <span className="text-[10px] text-muted-grey">20% to 80% (300 kWh)</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-                  <span className="text-[10px] text-muted-grey uppercase font-mono">Annual Savings / Truck</span>
-                  <div className="text-xl font-bold text-accent-teal font-mono">&#8377;{freightResult.economics.annualSavingsPerTruckLakhs} L</div>
-                  <span className="text-[10px] text-muted-grey">vs &#8377;28.50/km Diesel</span>
-                </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-ink-secondary">Daily e-HDV Traffic</span>
+                <span className="font-mono font-bold text-gov-blue">{dailyTrucks} trucks</span>
               </div>
+              <input
+                type="range"
+                min="50"
+                max="600"
+                step="10"
+                value={dailyTrucks}
+                onChange={(e) => setDailyTrucks(Number(e.target.value))}
+                className="w-full accent-gov-blue cursor-pointer"
+              />
+            </div>
 
-              <div className="p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-2 text-xs">
-                <div className="font-bold text-white flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-sky-400" />
-                  <span>Freight Decarbonization Economics</span>
-                </div>
-                <p className="text-slate-300 leading-relaxed text-[11px]">
-                  Electrifying commercial trucks along {freightResult.corridorName} provides the highest decarbonization return in transportation. 
-                  At current commercial freight tariffs, operating an electric truck costs &#8377;9.20/km compared to &#8377;28.50/km for a diesel tractor-trailer, 
-                  generating <strong>&#8377;{freightResult.economics.annualSavingsPerTruckLakhs} Lakhs in net operational fuel savings per truck annually</strong>. 
-                  However, serving {dailyTrucks} trucks daily requires {freightResult.infrastructure.requiredHubCount} dedicated Megawatt Charging hubs 
-                  interconnected to 33kV substations capable of delivering 3.5 MVA peak continuous capacity.
-                </p>
+            <div className="space-y-1.5">
+              <label className="text-xs text-ink-secondary font-medium">Dispenser Tier</label>
+              <div className="grid grid-cols-2 gap-2">
+                {[750, 1200].map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => setMcsPowerKW(p)}
+                    className={`py-1.5 text-xs font-mono rounded border transition-colors ${
+                      mcsPowerKW === p
+                        ? 'bg-gov-blue text-white border-gov-blue font-semibold'
+                        : 'bg-surface-muted border-line text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    {p === 1200 ? '1.2 MW MCS' : '750 kW Dual'}
+                  </button>
+                ))}
               </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-2 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <MetricCard
+                title="100 km Interval Hubs"
+                value={freightResult.numCorridorHubs}
+                unit="hubs"
+                subtitle={`${freightLengthKm} km corridor`}
+                icon={Truck}
+                sourceType="CALCULATED"
+              />
+              <MetricCard
+                title="Peak Load / Hub"
+                value={freightResult.energyLogistics.peakDemandPerHubMW}
+                unit="MW"
+                subtitle={`${freightResult.energyLogistics.requiredMCSBaysPerHub} MCS bays/hub`}
+                icon={Zap}
+                alertType="warning"
+                sourceType="MODELLED"
+              />
+              <MetricCard
+                title="Estimated Dwell"
+                value={freightResult.energyLogistics.estimatedChargeDurationMinutes}
+                unit="min"
+                subtitle="65% of 540 kWh pack"
+                icon={Clock}
+                alertType="success"
+                sourceType="MODELLED"
+              />
+              <MetricCard
+                title="CO2 Abatement Est."
+                value={freightResult.decarbonization.annualCO2SavedTonnes.toLocaleString()}
+                unit="t/yr"
+                subtitle={freightResult.energyLogistics.requiredSubstationTier}
+                icon={ShieldCheck}
+                alertType="success"
+                sourceType="SCENARIO"
+              />
+            </div>
+
+            <div className="gov-card p-4 text-xs text-ink-secondary leading-relaxed">
+              <strong className="text-ink">Substation Interconnection Requirement:</strong> Across {freightLengthKm} km of {freightResult.corridorName}, {dailyTrucks} daily electric trucks draw {freightResult.energyLogistics.totalDailyFreightEnergyMWh} MWh/day ({freightResult.energyLogistics.dailyEnergyPerHubMWh} MWh/day across {freightResult.numCorridorHubs} hubs), requiring {freightResult.energyLogistics.requiredSubstationTier} tie-ins subject to MSETCL/MSEDCL capacity studies.
             </div>
           </div>
         </div>
@@ -721,4 +636,3 @@ export const GridAndCleanEnergyPage = () => {
 };
 
 export default GridAndCleanEnergyPage;
-

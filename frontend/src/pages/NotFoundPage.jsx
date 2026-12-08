@@ -1,78 +1,78 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Compass, AlertTriangle, ArrowLeft, Home, Map, Database, Milestone } from 'lucide-react';
+import { Compass, AlertTriangle, ArrowLeft, Home, Map, Milestone } from 'lucide-react';
 
 export const NotFoundPage = () => {
   const navigate = useNavigate();
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center p-6">
-      <div className="max-w-md w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-8 text-center shadow-2xl space-y-6">
-        <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center">
-          <AlertTriangle className="w-8 h-8 text-amber-400" />
+    <div className="min-h-[75vh] flex items-center justify-center p-4 md:p-6">
+      <div className="max-w-md w-full gov-card p-6 md:p-8 text-center space-y-5 border-t-4 border-t-gov-warning">
+        <div className="w-12 h-12 mx-auto rounded-lg bg-gov-warning/15 border border-gov-warning/30 flex items-center justify-center">
+          <AlertTriangle className="w-6 h-6 text-[#A57016] dark:text-gov-saffron" />
         </div>
 
-        <div className="space-y-2">
-          <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-rose-500/10 text-rose-400 border border-rose-500/30">
+        <div className="space-y-1.5">
+          <span className="inline-block px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-gov-danger/10 text-gov-danger border border-gov-danger/30">
             HTTP 404 &bull; ROUTE NOT FOUND
           </span>
-          <h2 className="text-2xl font-bold text-white tracking-tight">Geographic Feature Not Found</h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            The requested URL path or administrative unit does not exist in the ChargeAtlas India platform.
+          <h2 className="text-xl font-bold text-ink tracking-tight">Module or Extent Not Found</h2>
+          <p className="text-xs text-ink-secondary leading-relaxed">
+            The requested route path does not map to an active geospatial intelligence view in ChargeAtlas India.
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="grid grid-cols-2 gap-2.5 text-xs">
           <button
             onClick={() => navigate(-1)}
-            className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition-colors"
+            className="gov-btn-secondary flex items-center justify-center gap-1.5 px-3 py-2"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Go Back</span>
           </button>
           <Link
             to="/"
-            className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition-colors shadow-lg shadow-emerald-600/20"
+            className="gov-btn-primary flex items-center justify-center gap-1.5 px-3 py-2"
           >
             <Home className="w-3.5 h-3.5" />
-            <span>Dashboard</span>
+            <span>Overview</span>
           </Link>
         </div>
 
-        <div className="pt-4 border-t border-slate-800/80 text-left space-y-2">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            Popular Navigation Targets:
+        <div className="pt-4 border-t border-line text-left space-y-2">
+          <div className="text-[10px] font-semibold font-mono text-ink-muted uppercase tracking-wider">
+            Direct Module Shortcuts
           </div>
           <div className="flex flex-col gap-1.5">
             <Link
               to="/maharashtra"
-              className="flex items-center justify-between p-2 rounded-lg bg-slate-800/40 hover:bg-slate-800 text-xs text-slate-300 transition-colors"
+              className="flex items-center justify-between p-2 rounded bg-surface-muted border border-line hover:border-gov-interactive text-xs text-ink transition-colors"
             >
-              <div className="flex items-center gap-2">
-                <Compass className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Maharashtra 36 Districts Analysis</span>
-              </div>
-              <span className="text-[10px] text-slate-500">&rarr;</span>
+              <span className="flex items-center gap-2">
+                <Compass className="w-3.5 h-3.5 text-gov-blue" />
+                <span>Maharashtra 36-District Analysis</span>
+              </span>
+              <span className="text-[11px] font-mono text-ink-muted">&rarr;</span>
             </Link>
             <Link
               to="/national-map"
-              className="flex items-center justify-between p-2 rounded-lg bg-slate-800/40 hover:bg-slate-800 text-xs text-slate-300 transition-colors"
+              className="flex items-center justify-between p-2 rounded bg-surface-muted border border-line hover:border-gov-interactive text-xs text-ink transition-colors"
             >
-              <div className="flex items-center gap-2">
-                <Map className="w-3.5 h-3.5 text-emerald-400" />
-                <span>National GIS Station Map</span>
-              </div>
-              <span className="text-[10px] text-slate-500">&rarr;</span>
+              <span className="flex items-center gap-2">
+                <Map className="w-3.5 h-3.5 text-gov-green" />
+                <span>National EV Map Explorer</span>
+              </span>
+              <span className="text-[11px] font-mono text-ink-muted">&rarr;</span>
             </Link>
             <Link
               to="/samruddhi-corridor"
-              className="flex items-center justify-between p-2 rounded-lg bg-slate-800/40 hover:bg-slate-800 text-xs text-slate-300 transition-colors"
+              className="flex items-center justify-between p-2 rounded bg-surface-muted border border-line hover:border-gov-interactive text-xs text-ink transition-colors"
             >
-              <div className="flex items-center gap-2">
-                <Milestone className="w-3.5 h-3.5 text-amber-400" />
+              <span className="flex items-center gap-2">
+                <Milestone className="w-3.5 h-3.5 text-[#A57016]" />
                 <span>Samruddhi Expressway Corridor</span>
-              </div>
-              <span className="text-[10px] text-slate-500">&rarr;</span>
+              </span>
+              <span className="text-[11px] font-mono text-ink-muted">&rarr;</span>
             </Link>
           </div>
         </div>
@@ -82,4 +82,3 @@ export const NotFoundPage = () => {
 };
 
 export default NotFoundPage;
-

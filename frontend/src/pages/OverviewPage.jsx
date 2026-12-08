@@ -1,73 +1,75 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Zap, 
-  MapPin, 
-  Layers, 
-  AlertCircle, 
-  TrendingUp, 
-  Sparkles, 
-  Activity, 
-  CheckCircle2, 
+import {
+  MapPin,
+  Layers,
+  AlertCircle,
   ArrowRight,
   Database,
-  ShieldCheck,
   Info,
   Car,
-  Filter,
-  RefreshCw
 } from 'lucide-react';
 import MetricCard from '../components/common/MetricCard';
+import PageHeader from '../components/common/PageHeader';
+import ProvenanceBadge from '../components/common/ProvenanceBadge';
+import { LoadingSkeleton, ErrorState } from '../components/common/StatusStates';
 import { getDistrictAnalysis, getPolicyCompliance, getGISHealth } from '../services/api';
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer, 
-  PieChart, 
-  Pie, 
-  Cell, 
-  Legend 
+import { useTheme } from '../context/ThemeContext';
+import { getChartTokens } from '../theme/tokens';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
 } from 'recharts';
 
-export const OverviewPage = ({ backendStatus }) => {
+export const OverviewPage = () => {
   const navigate = useNavigate();
+  const { isDark } = useTheme();
+  const chart = getChartTokens(isDark);
+
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [districtData, setDistrictData] = useState(null);
   const [policyData, setPolicyData] = useState(null);
   const [gisHealth, setGisHealth] = useState(null);
 
-  useEffect(() => {
-    let isMounted = true;
-    const fetchOverviewData = async () => {
-      try {
-        setLoading(true);
-        const [distRes, polRes, healthRes] = await Promise.allSettled([
-          getDistrictAnalysis(),
-          getPolicyCompliance(),
-          getGISHealth()
-        ]);
-        if (!isMounted) return;
-        if (distRes.status === 'fulfilled') setDistrictData(distRes.value);
-        if (polRes.status === 'fulfilled') setPolicyData(polRes.value);
-        if (healthRes.status === 'fulfilled') setGisHealth(healthRes.value);
-      } catch (err) {
-        console.error("Failed to load overview data:", err);
-      } finally {
-        if (isMounted) setLoading(false);
+  const fetchOverviewData = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const [distRes, polRes, healthRes] = await Promise.allSettled([
+        getDistrictAnalysis(),
+        getPolicyCompliance(),
+        getGISHealth(),
+      ]);
+      if (distRes.status === 'rejected' && polRes.status === 'rejected') {
+        throw new Error('Core overview datasets could not be retrieved.');
       }
-    };
+      if (distRes.status === 'fulfilled') setDistrictData(distRes.value);
+      if (polRes.status === 'fulfilled') setPolicyData(polRes.value);
+      if (healthRes.status === 'fulfilled') setGisHealth(healthRes.value);
+    } catch (err) {
+      setError(err.message || 'Unable to load executive overview datasets.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
     fetchOverviewData();
-    return () => { isMounted = false; };
   }, []);
 
-  // Compute authentic vehicle segment totals from districtData
-  const fleetTotals = React.useMemo(() => {
-    if (!districtData?.districts) {
-      return { total: 886752, tw: 554850, thw: 133970, fw: 195190, bus: 2742 };
+  const fleetTotals = useMemo(() => {
+    if (!districtData?.districts?.length) {
+      return { total: 886752, tw: 589450, thw: 137900, fw: 157000, bus: 2402 };
     }
     const dList = districtData.districts;
     return {
@@ -79,256 +81,372 @@ export const OverviewPage = ({ backendStatus }) => {
     };
   }, [districtData]);
 
-  // Vehicle Category Breakdown data for PieChart (Editorial GIS Palette)
+  const pct = (val) =>
+    fleetTotals.total > 0 ? ((val / fleetTotals.total) * 100).toFixed(1) : '0.0';
+
   const vehicleChartData = [
-    { name: '2-Wheelers (2W)', value: fleetTotals.tw, color: '#52765B' },
-    { name: '4-Wheelers (LMV)', value: fleetTotals.fw, color: '#3F7775' },
-    { name: '3-Wheelers (3W)', value: fleetTotals.thw, color: '#C18A42' },
-    { name: 'Commercial Buses', value: fleetTotals.bus, color: '#34495E' },
+    { name: '2-Wheelers (2W)', value: fleetTotals.tw, color: chart.pieSegments[0] },
+    { name: '4-Wheelers (LMV)', value: fleetTotals.fw, color: chart.pieSegments[2] },
+    { name: '3-Wheelers (3W)', value: fleetTotals.thw, color: chart.pieSegments[1] },
+    { name: 'Commercial Buses', value: fleetTotals.bus, color: chart.pieSegments[3] },
   ];
 
-  // Top 6 EV Districts vs Chargers data for BarChart
-  const districtChartData = React.useMemo(() => {
-    if (!districtData?.districts) return [];
-    return [...districtData.districts]
-      .sort((a, b) => (b.total_ev || 0) - (a.total_ev || 0))
-      .slice(0, 6)
-      .map(d => ({
-        name: d.district.length > 10 ? d.district.substring(0, 9) + '..' : d.district,
-        EVs: d.total_ev,
-        Chargers: d.verified_charging_points
-      }));
+  const { districtChartData, topDistrict, unservedDistrictsCount } = useMemo(() => {
+    if (!districtData?.districts?.length) {
+      return { districtChartData: [], topDistrict: null, unservedDistrictsCount: 24 };
+    }
+    const sorted = [...districtData.districts].sort((a, b) => (b.total_ev || 0) - (a.total_ev || 0));
+    const top6 = sorted.slice(0, 6).map((d) => ({
+      name: d.district.length > 12 ? `${d.district.substring(0, 10)}..` : d.district,
+      fullName: d.district,
+      EVs: d.total_ev,
+      Chargers: d.verified_charging_points || 0,
+    }));
+    const unserved = districtData.districts.filter(
+      (d) => (d.verified_charging_points || 0) === 0
+    ).length;
+    return {
+      districtChartData: top6,
+      topDistrict: sorted[0] || null,
+      unservedDistrictsCount: unserved,
+    };
   }, [districtData]);
 
+  if (loading) {
+    return <LoadingSkeleton cards={4} showMap={false} message="Loading statewide analytical summary..." />;
+  }
+
+  if (error) {
+    return <ErrorState title="Overview Load Error" message={error} onRetry={fetchOverviewData} />;
+  }
+
+  const puneUrbanCompliance =
+    policyData?.urban_evaluation?.effective_service_radius_compliance_pct ?? 4.9;
+  const samruddhiCompliance =
+    policyData?.expressway_evaluation?.provision_1_spacing_20km?.compliance_percentage ?? 27.3;
+  const samruddhiHDVCompliance =
+    policyData?.expressway_evaluation?.provision_3_heavy_duty_fast_charging_100km?.compliance_percentage ?? 0;
+
   return (
-    <div className="p-8 space-y-8 max-w-7xl mx-auto">
-      {/* Banner / Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-800">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-[#52765B]/15 text-[#86af8f] border border-[#52765B]/30">
-              Decision-Support Platform
-            </span>
-            <span className="text-xs text-amber-300 flex items-center gap-1 font-mono">
-              <ShieldCheck className="w-3.5 h-3.5 text-accent-amber" />
-              VAHAN 4 (Oct 2024 Baseline) &bull; Verified Data Engine
-            </span>
-          </div>
-          <h2 className="text-2xl font-bold tracking-tight text-white mt-1">
-            Executive Infrastructure Overview
-          </h2>
-          <p className="text-sm text-slate-300 mt-1">
-            Consolidated analytical layer linking VAHAN EV registrations to geocoded public charging points across Maharashtra &amp; India.
-          </p>
-        </div>
+    <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+      <PageHeader
+        title="Executive Infrastructure Overview"
+        subtitle="Consolidated geospatial baseline linking MoRTH VAHAN 4 EV registrations with BEE EV Yatra public charging infrastructure and MoP September 2024 planning benchmarks across Maharashtra."
+        scope="Maharashtra State (36 Tabular Districts / 35 Boundary Polygons)"
+        sourceLabel="MoRTH VAHAN 4, BEE EV Yatra, Census 2011, MSRDC"
+        freshness="Oct 2024 Snapshot"
+        sourceType="OBSERVED"
+        actions={
+          <>
+            <button
+              onClick={() => navigate('/maharashtra')}
+              className="gov-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
+            >
+              <span>Explore 36 Districts</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => navigate('/data-management')}
+              className="gov-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
+            >
+              <Database className="w-3.5 h-3.5 text-gov-blue" />
+              <span>Source Register</span>
+            </button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-3">
-          <button 
-            onClick={() => navigate('/maharashtra')}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-accent-teal hover:bg-[#346563] text-white font-medium text-xs shadow-sm transition-all"
-          >
-            <span>Explore 36 Districts</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-          <button 
-            onClick={() => navigate('/data-management')}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-slate-200 border border-slate-700/60 font-medium text-xs transition-all"
-          >
-            <Database className="w-4 h-4 text-accent-teal" />
-            <span>Data Register</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Primary KPI Grid (Authentic API values) */}
+      {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           title="Cumulative EV Fleet"
-          value={fleetTotals.total ? fleetTotals.total.toLocaleString() : '886,752'}
-          subtitle="VAHAN 4 Baseline (Partially Verified)"
+          scope="Maharashtra (36 Districts)"
+          value={fleetTotals.total.toLocaleString()}
+          unit="EVs"
           icon={Car}
-          trend={{ isPositive: true, text: "4.08% Top Penetration (Pune)" }}
+          sourceType="OBSERVED"
+          sourceLabel="VAHAN 4"
+          freshness="Oct 2024"
+          subtitle="Manual RTO-aggregated census across 2W, 3W, 4W & Bus classes."
         />
         <MetricCard
           title="Verified Public Stations"
-          value={gisHealth?.verified_stations_count || 25}
-          subtitle="BEE EV Yatra Verified Physical Sites"
+          scope="BEE Physical Hubs"
+          value={gisHealth?.verified_stations_count ?? 25}
+          unit="sites"
           icon={MapPin}
-          trend={{ isPositive: true, text: "Multi-CPO Operational Directory" }}
+          alertType="success"
+          sourceType="OBSERVED"
+          sourceLabel="BEE EV Yatra"
+          subtitle="Excludes captive depots & private home wallboxes."
         />
         <MetricCard
           title="Public Charging Points"
-          value={districtData?.total_verified_charging_points || 68}
-          subtitle="Rated Public Pedestals / Guns"
+          scope="Dispensers State-Wide"
+          value={districtData?.total_verified_charging_points ?? 96}
+          unit="points"
           icon={Layers}
+          sourceType="OBSERVED"
+          sourceLabel="BEE EV Yatra"
+          subtitle={`${unservedDistrictsCount} of 36 districts record zero verified public chargers.`}
         />
         <MetricCard
           title="State EV-to-Charger Ratio"
-          value={districtData?.state_ev_to_charger_ratio ? `${districtData.state_ev_to_charger_ratio}:1` : '13,040:1'}
-          subtitle="Severe Public Charging Deficit"
+          scope="Infrastructure Deficit"
+          value={
+            districtData?.state_ev_to_charger_ratio
+              ? `${Math.round(districtData.state_ev_to_charger_ratio).toLocaleString()}:1`
+              : '9,237:1'
+          }
           icon={AlertCircle}
+          alertType="danger"
+          sourceType="CALCULATED"
+          sourceLabel="Spatial Join"
+          subtitle={`Statewide avg CGI priority score: ${districtData?.average_charging_gap_index ?? 98.2} / 100.`}
         />
       </div>
 
-      {/* Visual Analytics Grid: Charts */}
+      {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Chart 1: Vehicle Segment Distribution (Authentic VAHAN) */}
-        <div className="p-6 rounded-2xl border border-slate-700/60 bg-navy-900/60 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
+        {/* Chart 1: Fleet Breakdown */}
+        <div className="gov-card p-5 space-y-4 min-w-0">
+          <div className="flex items-start justify-between gap-2 flex-wrap">
             <div>
-              <h3 className="text-sm font-bold text-white">Electric Vehicle Segment Composition</h3>
-              <p className="text-xs text-slate-300 mt-0.5">Authentic VAHAN 4 distribution across 886,752 vehicles</p>
+              <h3 className="text-sm font-bold text-ink">Electric Vehicle Segment Composition</h3>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Distribution across {fleetTotals.total.toLocaleString()} cumulative registrations
+              </p>
             </div>
-            <span className="px-2 py-0.5 rounded text-[10px] bg-[#52765B]/15 text-[#86af8f] border border-[#52765B]/30 font-bold">
-              VAHAN 2024
-            </span>
+            <ProvenanceBadge type="OBSERVED" compact />
           </div>
 
-          <div className="h-64 w-full">
+          <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={vehicleChartData}
                   cx="50%"
-                  cy="50%"
-                  innerRadius={55}
-                  outerRadius={85}
-                  paddingAngle={4}
+                  cy="48%"
+                  innerRadius={52}
+                  outerRadius={80}
+                  paddingAngle={3}
                   dataKey="value"
                 >
                   {vehicleChartData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip 
-                  formatter={(val) => Number(val).toLocaleString() + ' EVs'}
-                  contentStyle={{ backgroundColor: '#172B3A', borderColor: '#34495E', borderRadius: '6px', fontSize: '12px', color: '#FFFFFF' }}
+                <Tooltip
+                  formatter={(val) => `${Number(val).toLocaleString()} EVs`}
+                  contentStyle={{
+                    backgroundColor: chart.tooltipBg,
+                    borderColor: chart.tooltipBorder,
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    color: chart.tooltipText,
+                  }}
                 />
-                <Legend 
-                  verticalAlign="bottom" 
-                  height={36} 
-                  formatter={(val) => <span style={{ color: '#E5E7E8', fontSize: '11px' }}>{val}</span>} 
+                <Legend
+                  verticalAlign="bottom"
+                  height={32}
+                  formatter={(val) => <span style={{ color: chart.axisText, fontSize: '11px' }}>{val}</span>}
                 />
               </PieChart>
             </ResponsiveContainer>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-700/60 text-center text-xs">
-            <div className="p-2 rounded-lg bg-navy-950/60 border border-slate-800">
-              <div className="text-slate-400">2-Wheeler:</div>
-              <div className="font-bold text-[#86af8f] mt-0.5">62.6%</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-line text-center text-xs">
+            <div className="gov-card-muted p-2">
+              <div className="text-ink-secondary text-[11px]">2-Wheelers</div>
+              <div className="font-bold font-mono text-gov-blue dark:text-[#7EC2EB] mt-0.5 tabular-nums">
+                {pct(fleetTotals.tw)}%
+              </div>
             </div>
-            <div className="p-2 rounded-lg bg-navy-950/60 border border-slate-800">
-              <div className="text-slate-400">4-Wheeler:</div>
-              <div className="font-bold text-[#5fa3a0] mt-0.5">22.0%</div>
+            <div className="gov-card-muted p-2">
+              <div className="text-ink-secondary text-[11px]">3-Wheelers</div>
+              <div className="font-bold font-mono text-gov-green mt-0.5 tabular-nums">
+                {pct(fleetTotals.thw)}%
+              </div>
             </div>
-            <div className="p-2 rounded-lg bg-navy-950/60 border border-slate-800">
-              <div className="text-slate-400">3-Wheeler:</div>
-              <div className="font-bold text-accent-amber mt-0.5">15.1%</div>
+            <div className="gov-card-muted p-2">
+              <div className="text-ink-secondary text-[11px]">4-Wheelers</div>
+              <div className="font-bold font-mono text-gov-interactive mt-0.5 tabular-nums">
+                {pct(fleetTotals.fw)}%
+              </div>
             </div>
-            <div className="p-2 rounded-lg bg-navy-950/60 border border-slate-800">
-              <div className="text-slate-400">Buses:</div>
-              <div className="font-bold text-slate-300 mt-0.5">0.3%</div>
+            <div className="gov-card-muted p-2">
+              <div className="text-ink-secondary text-[11px]">E-Buses</div>
+              <div className="font-bold font-mono text-[#A57016] dark:text-gov-saffron mt-0.5 tabular-nums">
+                {pct(fleetTotals.bus)}%
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Chart 2: Top Districts EV Fleet vs Installed Public Chargers */}
-        <div className="p-6 rounded-2xl border border-slate-700/60 bg-navy-900/60 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
+        {/* Chart 2: Top 6 EV Districts vs Verified Chargers */}
+        <div className="gov-card p-5 space-y-4 min-w-0">
+          <div className="flex items-start justify-between gap-2 flex-wrap">
             <div>
-              <h3 className="text-sm font-bold text-white">Top 6 EV Districts vs Charging Points</h3>
-              <p className="text-xs text-slate-300 mt-0.5">Stark infrastructure deficit in highest adoption districts</p>
+              <h3 className="text-sm font-bold text-ink">Top 6 EV Districts vs Verified Charging Points</h3>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Hover bars to compare district EV volume against verified public dispensers
+              </p>
             </div>
-            <span className="px-2 py-0.5 rounded text-[10px] bg-accent-teal/15 text-[#5fa3a0] border border-accent-teal/30 font-bold">
-              BEE EV Yatra
-            </span>
+            <ProvenanceBadge type="CALCULATED" compact />
           </div>
 
-          <div className="h-64 w-full">
+          <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={districtChartData} margin={{ top: 10, right: 10, left: 0, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#243b4d" />
-                <XAxis dataKey="name" stroke="#7A858C" fontSize={11} />
-                <YAxis stroke="#7A858C" fontSize={11} tickFormatter={(val) => `${val / 1000}k`} />
-                <Tooltip 
-                  formatter={(val, name) => [Number(val).toLocaleString(), name]}
-                  contentStyle={{ backgroundColor: '#172B3A', borderColor: '#34495E', borderRadius: '6px', fontSize: '12px', color: '#FFFFFF' }}
+              <BarChart data={districtChartData} margin={{ top: 8, right: 12, left: 0, bottom: 16 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={chart.gridStroke} />
+                <XAxis dataKey="name" stroke={chart.axisStroke} tick={{ fill: chart.axisText, fontSize: 11 }} />
+                <YAxis
+                  yAxisId="left"
+                  stroke={chart.axisStroke}
+                  tick={{ fill: chart.axisText, fontSize: 11 }}
+                  tickFormatter={(val) => `${Math.round(val / 1000)}k`}
                 />
-                <Bar dataKey="EVs" fill="#3F7775" radius={[3, 3, 0, 0]} name="Registered EVs" />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  stroke={chart.seriesSaffron}
+                  tick={{ fill: chart.axisText, fontSize: 11 }}
+                />
+                <Tooltip
+                  formatter={(val, name) => [Number(val).toLocaleString(), name]}
+                  labelFormatter={(label, payload) => payload?.[0]?.payload?.fullName || label}
+                  contentStyle={{
+                    backgroundColor: chart.tooltipBg,
+                    borderColor: chart.tooltipBorder,
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    color: chart.tooltipText,
+                  }}
+                />
+                <Legend
+                  verticalAlign="bottom"
+                  height={28}
+                  formatter={(val) => <span style={{ color: chart.axisText, fontSize: '11px' }}>{val}</span>}
+                />
+                <Bar yAxisId="left" dataKey="EVs" fill={chart.seriesPrimary} radius={[3, 3, 0, 0]} name="Registered EVs" />
+                <Bar yAxisId="right" dataKey="Chargers" fill={chart.seriesSaffron} radius={[3, 3, 0, 0]} name="Public Chargers (Right Axis)" />
               </BarChart>
             </ResponsiveContainer>
           </div>
 
-          <div className="p-3 rounded-xl bg-navy-950/60 border border-slate-700/60 text-xs text-slate-300 leading-relaxed">
-            <strong className="text-white">Planning Insight:</strong> Pune leads Maharashtra with 171,790 registered EVs but only 38 verified public charging points (4,520 EVs per charger), creating severe charging congestion and urgent urban siting requirements.
-          </div>
+          {topDistrict && (
+            <div className="gov-card-muted p-3 text-xs text-ink-secondary leading-relaxed">
+              <strong className="text-ink">Observed Insight ({topDistrict.district}):</strong>{' '}
+              {(topDistrict.total_ev || 0).toLocaleString()} registered EVs served by{' '}
+              <strong className="text-ink font-mono">{topDistrict.verified_charging_points || 0}</strong> verified public points (
+              {topDistrict.ev_to_charger_ratio ? `${Math.round(topDistrict.ev_to_charger_ratio).toLocaleString()}:1` : 'Zero public points'} ratio).
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Policy & Provenance Summary Section */}
+      {/* Policy & Data Governance Summary */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Policy Siting Standards Card */}
-        <div className="p-6 rounded-2xl border border-slate-700/60 bg-navy-900/60 shadow-sm space-y-4">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-accent-amber font-semibold">
-            <Info className="w-4 h-4 text-accent-amber" />
-            <span>Ministry of Power (MoP) 2024 Siting Guidelines</span>
+        {/* MoP Sept 2024 Benchmarks */}
+        <div className="gov-card p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-ink font-semibold font-mono">
+              <Info className="w-4 h-4 text-gov-saffron shrink-0" />
+              <span>Ministry of Power (Sept 2024) Benchmarks</span>
+            </div>
+            <ProvenanceBadge type="OFFICIAL" compact />
           </div>
 
           <div className="space-y-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-navy-950/60 border border-slate-700/60">
-              <div className="font-bold text-white mb-0.5">Urban Standard (Clause 11(1)(a)):</div>
-              <div className="text-slate-300">Target of at least 1 charging station per 1 km &times; 1 km grid cell by <strong>FY 2029-30 (FY 2030)</strong>. Current Pune Urban compliance is <strong className="text-accent-red">4.9%</strong>.</div>
-            </div>
-            <div className="p-3 rounded-xl bg-navy-950/60 border border-slate-700/60">
-              <div className="font-bold text-white mb-0.5">Highway Spacing (Clause 11(1)(b)):</div>
-              <div className="text-slate-300">At least 1 charging station every 20 km on both sides of highways. Samruddhi Mahamarg 20km compliance is <strong className="text-accent-amber">27.3%</strong>.</div>
-            </div>
-            <div className="p-3 rounded-xl bg-navy-950/60 border border-slate-700/60">
-              <div className="font-bold text-white mb-0.5">Long-Range &amp; Heavy-Duty Norms (Clause 11(1)(c) &amp; Clause 12(7)):</div>
-              <div className="text-slate-300">At least 1 fast-charging station every 100 km on each side equipped with <strong>at least two chargers of minimum 240 kW each</strong> (0% operational compliance).</div>
-            </div>
+            <button
+              onClick={() => navigate('/pune-grid')}
+              className="w-full text-left gov-card-muted p-3 hover:border-gov-interactive transition-colors block"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-ink">Urban Density Target — Clause 11(1)(a)</span>
+                <span className="font-mono font-bold text-gov-danger">{puneUrbanCompliance}% Compliant</span>
+              </div>
+              <p className="text-ink-secondary mt-1">
+                Target of &ge;1 charging station per 1 km &times; 1 km urban grid by FY 2029–30 (evaluated on 607 Pune UTM 43N cells).
+              </p>
+            </button>
+
+            <button
+              onClick={() => navigate('/samruddhi-corridor')}
+              className="w-full text-left gov-card-muted p-3 hover:border-gov-interactive transition-colors block"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-ink">Highway Spacing — Clause 11(1)(b)</span>
+                <span className="font-mono font-bold text-[#A57016] dark:text-gov-saffron">{samruddhiCompliance}% (20 km)</span>
+              </div>
+              <p className="text-ink-secondary mt-1">
+                At least 1 charging station every 20 km on both sides (directional carriageway metadata currently unverified).
+              </p>
+            </button>
+
+            <button
+              onClick={() => navigate('/samruddhi-corridor')}
+              className="w-full text-left gov-card-muted p-3 hover:border-gov-interactive transition-colors block"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-ink">Heavy-Duty Hubs — Clause 11(1)(c) &amp; 12(7)</span>
+                <span className="font-mono font-bold text-gov-danger">{samruddhiHDVCompliance}% (&ge;240 kW)</span>
+              </div>
+              <p className="text-ink-secondary mt-1">
+                Minimum 2 chargers of &ge;240 kW capacity required every 100 km along expressways for buses and electric freight.
+              </p>
+            </button>
           </div>
         </div>
 
-        {/* Data Provenance & Cryptographic Register Card */}
-        <div className="p-6 rounded-2xl border border-slate-700/60 bg-navy-900/60 shadow-sm space-y-4 flex flex-col justify-between">
+        {/* Provenance Register Summary */}
+        <div className="gov-card p-5 space-y-4 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[#86af8f] font-semibold">
-              <ShieldCheck className="w-4 h-4 text-accent-green" />
-              <span>Authentic Data Provenance &amp; Integrity Register</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs uppercase tracking-wider text-ink font-semibold font-mono">
+                Data Provenance &amp; Audit Classifications
+              </span>
+              <ProvenanceBadge type="OFFICIAL" compact />
             </div>
-            <div className="text-xs text-slate-300 mt-2 leading-relaxed">
-              In accordance with the competition's Absolute Data Authenticity Rule, all dataset files are registered with cryptographic SHA-256 checksums and transparent provenance audit tags:
-            </div>
+            <p className="text-xs text-ink-secondary mt-1.5 leading-relaxed">
+              Observed registries, deterministic spatial metrics, modelled forecasts, and preliminary substation candidates are explicitly separated across every dashboard view.
+            </p>
 
             <div className="space-y-2 mt-3 text-xs">
-              <div className="flex items-center justify-between p-2 rounded-lg bg-navy-950/60 border border-slate-800">
-                <span className="text-slate-200 font-medium">MoRTH VAHAN 4 Dashboard</span>
-                <span className="text-accent-amber font-mono font-semibold">PARTIALLY VERIFIED (Oct 2024)</span>
+              <div className="flex items-center justify-between p-2.5 rounded bg-surface-muted border border-line gap-2">
+                <span className="text-ink font-medium">MoRTH VAHAN 4 Dashboard</span>
+                <span className="font-mono font-semibold text-[#A57016] dark:text-gov-saffron shrink-0">
+                  OBSERVED (Manual Export)
+                </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-navy-950/60 border border-slate-800">
-                <span className="text-slate-200 font-medium">BEE EV Yatra &amp; OSM Directory</span>
-                <span className="text-[#86af8f] font-mono font-semibold">VERIFIED (25 Sites)</span>
+              <div className="flex items-center justify-between p-2.5 rounded bg-surface-muted border border-line gap-2">
+                <span className="text-ink font-medium">BEE EV Yatra Directory</span>
+                <span className="font-mono font-semibold text-gov-green shrink-0">
+                  OBSERVED (25 Hubs / 96 Pts)
+                </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-navy-950/60 border border-slate-800">
-                <span className="text-slate-200 font-medium">Survey of India / LGD Boundaries</span>
-                <span className="text-[#86af8f] font-mono font-semibold">VERIFIED (EPSG:4326)</span>
+              <div className="flex items-center justify-between p-2.5 rounded bg-surface-muted border border-line gap-2">
+                <span className="text-ink font-medium">Census 2011 &amp; District Polygons</span>
+                <span className="font-mono font-semibold text-gov-green shrink-0">
+                  OFFICIAL (35 Poly / 36 Tab)
+                </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-navy-950/60 border border-slate-800">
-                <span className="text-slate-200 font-medium">MSRDC Samruddhi Corridor Alignment</span>
-                <span className="text-[#86af8f] font-mono font-semibold">VERIFIED (701 km)</span>
+              <div className="flex items-center justify-between p-2.5 rounded bg-surface-muted border border-line gap-2">
+                <span className="text-ink font-medium">MSEDCL Feeder MVA Headroom</span>
+                <span className="font-mono font-semibold text-gov-danger shrink-0">
+                  RESTRICTED (Preliminary Only)
+                </span>
               </div>
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
-            <span className="font-mono">Cryptographic Hashes: SHA-256</span>
-            <button 
+          <div className="pt-3 border-t border-line flex items-center justify-between text-xs text-ink-muted">
+            <span className="font-mono">SHA-256 Registry &amp; Method Specs</span>
+            <button
               onClick={() => navigate('/data-management')}
-              className="text-accent-teal hover:text-[#5fa3a0] font-semibold flex items-center gap-1"
+              className="text-gov-blue hover:text-gov-interactive font-semibold inline-flex items-center gap-1"
             >
-              <span>View Source Register</span>
+              <span>Inspect Register</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

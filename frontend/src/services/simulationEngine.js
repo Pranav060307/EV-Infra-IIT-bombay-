@@ -327,11 +327,15 @@ export function simulateTripEnergy({
         const chargeDurationHours = (neededKWh / (effectiveChargeKW * 0.90));
         const chargeDurationMinutes = Math.round(chargeDurationHours * 60);
 
-        // Standard Samruddhi off-corridor detour penalty: 18 minutes
-        const detourMinutes = 18;
+        // Realistic interchange off-corridor exit detour penalty by highway type
+        const detourMinutes =
+          corridorId === 'samruddhi' ? 18 : corridorId === 'mumbai-pune' ? 8 : 5;
 
         totalDetourPenaltyMinutes += detourMinutes;
         totalChargingDwellMinutes += chargeDurationMinutes;
+
+        // Snapshot true arriving SoC before battery top-up
+        const arrivingSocPct = Math.round(currentSoc * 10) / 10;
 
         // Top up battery to target SoC
         currentKWh = (targetChargeSocPct / 100) * vehicle.usableKWh;
@@ -343,7 +347,7 @@ export function simulateTripEnergy({
           district: nearbyCandidate.district,
           chargerPowerKW: nearbyCandidate.powerKW,
           offCorridorDistKm: nearbyCandidate.chargerDistKm,
-          arrivingSocPct: Math.round(currentSoc * 10) / 10,
+          arrivingSocPct,
           departingSocPct: targetChargeSocPct,
           energyAddedKWh: Math.round(neededKWh * 10) / 10,
           chargeDurationMinutes,

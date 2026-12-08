@@ -1,93 +1,88 @@
-import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import maplibregl from 'maplibre-gl';
-import { 
-  Layers, 
-  AlertCircle, 
-  RefreshCw, 
-  ZoomIn, 
-  ZoomOut, 
-  RotateCcw, 
-  Maximize2, 
-  Minimize2, 
-  X, 
-  Copy, 
-  Check, 
-  MapPin, 
-  Zap, 
-  ShieldCheck, 
-  Info,
-  ExternalLink,
+import {
+  Layers,
+  AlertCircle,
+  RefreshCw,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Maximize2,
+  Minimize2,
+  X,
+  Copy,
+  Check,
   Eye,
-  EyeOff
+  EyeOff,
+  Search,
+  MapPin,
 } from 'lucide-react';
+import { GOV_PALETTE } from '../../theme/tokens';
 
-// Tile provider configurations (Free & Open Cartography - Zero watermarks, Zero CSS inversion hacks)
+// Authoritative Free Raster Basemap Providers
 const TILE_PROVIDERS = {
+  esri_light: {
+    name: 'ESRI Light Gray Canvas (Govt GIS)',
+    label: 'Light Canvas',
+    type: 'composite',
+    base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    ref: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap contributors',
+    maxZoom: 16,
+  },
+  osm_standard: {
+    name: 'OpenStreetMap Street & Roads',
+    label: 'Street / OSM',
+    type: 'single',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+    maxZoom: 19,
+  },
   esri_dark: {
     name: 'ESRI Dark Gray Canvas',
     label: 'Dark Canvas',
     type: 'composite',
     base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
     ref: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors, and the GIS user community',
-    maxZoom: 16
-  },
-  osm_standard: {
-    name: 'OpenStreetMap Standard',
-    label: 'Street / OSM',
-    type: 'single',
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
-    maxZoom: 19
+    attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap contributors',
+    maxZoom: 16,
   },
   satellite: {
-    name: 'ESRI World Imagery',
+    name: 'ESRI World Imagery (Satellite)',
     label: 'Satellite',
     type: 'single',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP',
-    maxZoom: 18
-  }
+    attribution: 'Tiles &copy; Esri, Earthstar Geographics',
+    maxZoom: 18,
+  },
 };
 
 const buildMapStyle = (providerKey) => {
-  const provider = TILE_PROVIDERS[providerKey] || TILE_PROVIDERS.esri_dark;
+  const provider = TILE_PROVIDERS[providerKey] || TILE_PROVIDERS.esri_light;
 
   if (provider.type === 'composite') {
     return {
       version: 8,
       glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
       sources: {
-        'esri-dark-base': {
+        'composite-base': {
           type: 'raster',
           tiles: [provider.base],
           tileSize: 256,
           attribution: provider.attribution,
-          maxzoom: provider.maxZoom
+          maxzoom: provider.maxZoom,
         },
-        'esri-dark-ref': {
+        'composite-ref': {
           type: 'raster',
           tiles: [provider.ref],
           tileSize: 256,
-          maxzoom: provider.maxZoom
-        }
+          maxzoom: provider.maxZoom,
+        },
       },
       layers: [
-        {
-          id: 'base-layer',
-          type: 'raster',
-          source: 'esri-dark-base',
-          minzoom: 0,
-          maxzoom: provider.maxZoom
-        },
-        {
-          id: 'ref-layer',
-          type: 'raster',
-          source: 'esri-dark-ref',
-          minzoom: 0,
-          maxzoom: provider.maxZoom
-        }
-      ]
+        { id: 'base-layer', type: 'raster', source: 'composite-base', minzoom: 0, maxzoom: provider.maxZoom },
+        { id: 'ref-layer', type: 'raster', source: 'composite-ref', minzoom: 0, maxzoom: provider.maxZoom },
+      ],
     };
   }
 
@@ -100,37 +95,68 @@ const buildMapStyle = (providerKey) => {
         tiles: [provider.url],
         tileSize: 256,
         attribution: provider.attribution,
-        maxzoom: provider.maxZoom
-      }
+        maxzoom: provider.maxZoom,
+      },
     },
     layers: [
-      {
-        id: 'base-layer',
-        type: 'raster',
-        source: 'single-base',
-        minzoom: 0,
-        maxzoom: provider.maxZoom
-      }
-    ]
+      { id: 'base-layer', type: 'raster', source: 'single-base', minzoom: 0, maxzoom: provider.maxZoom },
+    ],
   };
 };
 
+const DEFAULT_LEGEND_ITEMS = [
+  { color: GOV_PALETTE.indiaGreen, label: 'Operational Hub' },
+  { color: GOV_PALETTE.governmentBlue, label: 'Candidate / Planned' },
+  { color: GOV_PALETTE.indiaSaffron, label: 'Interchange / Substation' },
+  { color: GOV_PALETTE.danger, label: 'Critical Deficit / Void' },
+];
+
 export const MapLibreMap = ({
-  center = [75.7139, 19.7515], // Default centered on Maharashtra
+  center = [75.7139, 19.7515],
   zoom = 6,
   geojsonData = null,
   layerConfig = null,
   markers = [],
-  className = "w-full h-full min-h-[350px]",
+  className = 'w-full h-full min-h-[340px]',
   onSelectFeature = null,
+  onSelectMarker = null,
   fitBounds = null,
-  initialProvider = 'esri_dark'
+  initialProvider = 'esri_light',
+  legendItems = null,
+  showSearch = true,
 }) => {
   const mapContainer = useRef(null);
   const mapWrapperRef = useRef(null);
   const mapRef = useRef(null);
 
+  // Refs prevent stale closures inside map event listeners bound once at mount
+  const onSelectFeatureRef = useRef(onSelectFeature);
+  const onSelectMarkerRef = useRef(onSelectMarker);
+  const centerRef = useRef(center);
+  const zoomRef = useRef(zoom);
+  const fitBoundsRef = useRef(fitBounds);
+  const prevFitBoundsKeyRef = useRef('');
+  const mountedCameraSetRef = useRef(false);
+
+  useEffect(() => {
+    onSelectFeatureRef.current = onSelectFeature;
+  }, [onSelectFeature]);
+
+  useEffect(() => {
+    onSelectMarkerRef.current = onSelectMarker;
+  }, [onSelectMarker]);
+
+  useEffect(() => {
+    centerRef.current = center;
+    zoomRef.current = zoom;
+  }, [center, zoom]);
+
+  useEffect(() => {
+    fitBoundsRef.current = fitBounds;
+  }, [fitBounds]);
+
   const [activeProviderKey, setActiveProviderKey] = useState(initialProvider);
+  const [styleRevision, setStyleRevision] = useState(0);
   const [mapError, setMapError] = useState(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [showLayerSelector, setShowLayerSelector] = useState(false);
@@ -139,33 +165,76 @@ export const MapLibreMap = ({
   const [cursorCoords, setCursorCoords] = useState(null);
   const [selectedStation, setSelectedStation] = useState(null);
   const [copiedCoords, setCopiedCoords] = useState(false);
+  const [mapSearch, setMapSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
 
-  // Layer toggles
   const [visibleLayers, setVisibleLayers] = useState({
     stations: true,
-    boundaries: true
+    boundaries: true,
   });
 
-  const activeProvider = TILE_PROVIDERS[activeProviderKey] || TILE_PROVIDERS.esri_dark;
+  const activeProvider = TILE_PROVIDERS[activeProviderKey] || TILE_PROVIDERS.esri_light;
+  const activeLegend = legendItems || DEFAULT_LEGEND_ITEMS;
+
+  // Build searchable index of markers and GeoJSON polygons
+  const searchResults = useMemo(() => {
+    const q = mapSearch.trim().toLowerCase();
+    if (!q) return [];
+    const results = [];
+
+    (markers || []).forEach((m, idx) => {
+      const lng = typeof m.lng === 'number' ? m.lng : m.longitude;
+      const lat = typeof m.lat === 'number' ? m.lat : m.latitude;
+      if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) return;
+      const label = m.name || m.title || m.station_id || `Feature ${idx + 1}`;
+      const hay = `${label} ${m.district || ''} ${m.operator || ''} ${m.category || ''}`.toLowerCase();
+      if (hay.includes(q)) {
+        results.push({ kind: 'marker', label, sub: m.district || m.operator || 'Station', lng, lat, raw: m });
+      }
+    });
+
+    (geojsonData?.features || []).forEach((f, idx) => {
+      const p = f.properties || {};
+      const label = p.district || p.name || p.cell_id || p.grid_id;
+      if (!label) return;
+      if (String(label).toLowerCase().includes(q)) {
+        let lng = null;
+        let lat = null;
+        const g = f.geometry;
+        if (g?.type === 'Polygon' && g.coordinates?.[0]?.length) {
+          const ring = g.coordinates[0];
+          lng = ring.reduce((s, c) => s + c[0], 0) / ring.length;
+          lat = ring.reduce((s, c) => s + c[1], 0) / ring.length;
+        } else if (g?.type === 'MultiPolygon' && g.coordinates?.[0]?.[0]?.length) {
+          const ring = g.coordinates[0][0];
+          lng = ring.reduce((s, c) => s + c[0], 0) / ring.length;
+          lat = ring.reduce((s, c) => s + c[1], 0) / ring.length;
+        }
+        if (lng !== null && lat !== null) {
+          results.push({ kind: 'feature', label: String(label), sub: 'Boundary / Cell', lng, lat, props: p });
+        }
+      }
+    });
+
+    return results.slice(0, 8);
+  }, [mapSearch, markers, geojsonData]);
 
   // ---------------------------------------------------------------------------
-  // 1. INITIALIZE MAP (SINGLE INSTANCE LIFECYCLE)
+  // 1. INITIALIZE MAP INSTANCE ONCE
   // ---------------------------------------------------------------------------
   useEffect(() => {
     if (!mapContainer.current) return;
 
     try {
       const style = buildMapStyle(activeProviderKey);
-
       const map = new maplibregl.Map({
         container: mapContainer.current,
-        style: style,
-        center: center,
-        zoom: zoom,
-        attributionControl: false
+        style,
+        center: centerRef.current,
+        zoom: zoomRef.current,
+        attributionControl: false,
       });
 
-      // Built-in Scale Control
       map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
       map.on('load', () => {
@@ -178,22 +247,20 @@ export const MapLibreMap = ({
         setCursorCoords({
           lng: e.lngLat.lng.toFixed(4),
           lat: e.lngLat.lat.toFixed(4),
-          zoom: map.getZoom().toFixed(1)
+          zoom: map.getZoom().toFixed(1),
         });
       });
 
       map.on('error', (e) => {
-        // Log non-fatal tile errors without unmounting map
-        if (e?.error?.status !== 404) {
-          console.warn('MapLibre GL Notice:', e?.error?.message || e);
+        if (e?.error?.status && e.error.status !== 404) {
+          console.warn('MapLibre tile warning:', e.error.message);
         }
       });
 
-      // Unified Map Click Handler (prevents multiple listener leaks)
       map.on('click', (e) => {
         if (!map.isStyleLoaded()) return;
 
-        // 1. Prioritize clicking on clusters
+        // 1. Clusters
         if (map.getLayer('clusters')) {
           const clusterFeatures = map.queryRenderedFeatures(e.point, { layers: ['clusters'] });
           if (clusterFeatures.length > 0) {
@@ -205,7 +272,7 @@ export const MapLibreMap = ({
                 map.easeTo({
                   center: clusterFeatures[0].geometry.coordinates,
                   zoom: targetZoom + 0.5,
-                  duration: 500
+                  duration: 450,
                 });
               });
             }
@@ -213,44 +280,46 @@ export const MapLibreMap = ({
           }
         }
 
-        // 2. Prioritize clicking on individual station points
+        // 2. Unclustered Point Markers
         if (map.getLayer('unclustered-point')) {
           const pointFeatures = map.queryRenderedFeatures(e.point, { layers: ['unclustered-point'] });
           if (pointFeatures.length > 0) {
             const feat = pointFeatures[0];
             const coords = feat.geometry.coordinates;
-            setSelectedStation({
+            const payload = {
               ...feat.properties,
-              coordinates: [coords[1], coords[0]] // [lat, lng]
-            });
+              coordinates: [coords[1], coords[0]],
+            };
+            setSelectedStation(payload);
+            if (onSelectMarkerRef.current) {
+              onSelectMarkerRef.current(payload);
+            }
             return;
           }
         }
 
-        // 3. Fallback: clicking on boundary polygons
-        if (map.getLayer('custom-geojson-fill') && onSelectFeature) {
+        // 3. Polygon / Boundary Features
+        if (map.getLayer('custom-geojson-fill') && onSelectFeatureRef.current) {
           const boundaryFeatures = map.queryRenderedFeatures(e.point, { layers: ['custom-geojson-fill'] });
           if (boundaryFeatures.length > 0) {
-            onSelectFeature(boundaryFeatures[0].properties);
+            onSelectFeatureRef.current(boundaryFeatures[0].properties);
           }
         }
       });
 
-      // Hover cursors
-      map.on('mouseenter', 'clusters', () => { map.getCanvas().style.cursor = 'pointer'; });
-      map.on('mouseleave', 'clusters', () => { map.getCanvas().style.cursor = ''; });
-      map.on('mouseenter', 'unclustered-point', () => { map.getCanvas().style.cursor = 'pointer'; });
-      map.on('mouseleave', 'unclustered-point', () => { map.getCanvas().style.cursor = ''; });
-      map.on('mouseenter', 'custom-geojson-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
-      map.on('mouseleave', 'custom-geojson-fill', () => { map.getCanvas().style.cursor = ''; });
+      ['clusters', 'unclustered-point', 'custom-geojson-fill'].forEach((layerId) => {
+        map.on('mouseenter', layerId, () => {
+          map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', layerId, () => {
+          map.getCanvas().style.cursor = '';
+        });
+      });
 
       mapRef.current = map;
 
-      // ResizeObserver to keep canvas crisp
       const resizeObserver = new ResizeObserver(() => {
-        if (mapRef.current) {
-          mapRef.current.resize();
-        }
+        if (mapRef.current) mapRef.current.resize();
       });
       resizeObserver.observe(mapContainer.current);
 
@@ -261,88 +330,134 @@ export const MapLibreMap = ({
       };
     } catch (err) {
       console.error('Failed to initialize MapLibre map:', err);
-      setMapError(err.message || 'Map failed to load');
+      setMapError(err.message || 'WebGL / Map canvas initialization failed.');
     }
   }, []);
 
   // ---------------------------------------------------------------------------
-  // 2. SWITCH BASEMAP STYLE SAFELY
+  // 2. REACTIVE CAMERA POSITIONING WHEN PARENT UPDATES CENTER / ZOOM
+  // ---------------------------------------------------------------------------
+  const centerLng = Array.isArray(center) ? center[0] : 75.7139;
+  const centerLat = Array.isArray(center) ? center[1] : 19.7515;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoaded) return;
+    if (!mountedCameraSetRef.current) {
+      mountedCameraSetRef.current = true;
+      return;
+    }
+    if (!fitBoundsRef.current && typeof centerLng === 'number' && typeof centerLat === 'number') {
+      map.flyTo({
+        center: [centerLng, centerLat],
+        zoom: zoom,
+        duration: 700,
+        essential: true,
+      });
+    }
+  }, [centerLng, centerLat, zoom, mapLoaded]);
+
+  // ---------------------------------------------------------------------------
+  // 3. BASEMAP SWITCHING WITHOUT WIPING LAYERS OR CAMERA
   // ---------------------------------------------------------------------------
   const switchProvider = (key) => {
     if (!mapRef.current || key === activeProviderKey) return;
     setActiveProviderKey(key);
     setShowLayerSelector(false);
     try {
-      const newStyle = buildMapStyle(key);
-      mapRef.current.setStyle(newStyle);
+      const map = mapRef.current;
+      map.setStyle(buildMapStyle(key));
+      map.once('styledata', () => {
+        setStyleRevision((r) => r + 1);
+      });
     } catch (err) {
       console.error('Failed to change basemap provider:', err);
     }
   };
 
   // ---------------------------------------------------------------------------
-  // 3. MAP CONTROLS HANDLERS
+  // 4. CONTROLS & SEARCH JUMP HANDLERS
   // ---------------------------------------------------------------------------
-  const handleZoomIn = () => {
-    if (mapRef.current) mapRef.current.zoomIn();
-  };
-
-  const handleZoomOut = () => {
-    if (mapRef.current) mapRef.current.zoomOut();
-  };
+  const handleZoomIn = () => mapRef.current?.zoomIn();
+  const handleZoomOut = () => mapRef.current?.zoomOut();
 
   const handleResetView = () => {
-    if (mapRef.current) {
-      if (fitBounds && Array.isArray(fitBounds) && fitBounds.length === 4) {
-        mapRef.current.fitBounds(fitBounds, { padding: 40, duration: 800 });
-      } else {
-        mapRef.current.flyTo({ center: center, zoom: zoom, duration: 800 });
-      }
+    if (!mapRef.current) return;
+    if (fitBounds && Array.isArray(fitBounds) && fitBounds.length === 4) {
+      mapRef.current.fitBounds(fitBounds, { padding: 36, duration: 700 });
+    } else {
+      mapRef.current.flyTo({ center: [centerLng, centerLat], zoom, duration: 700 });
     }
   };
 
   const handleToggleFullscreen = () => {
     if (!mapWrapperRef.current) return;
     if (!document.fullscreenElement) {
-      mapWrapperRef.current.requestFullscreen().then(() => {
-        setIsFullscreen(true);
-        setTimeout(() => mapRef.current?.resize(), 200);
-      }).catch(err => console.warn(err));
+      mapWrapperRef.current
+        .requestFullscreen()
+        .then(() => {
+          setIsFullscreen(true);
+          setTimeout(() => mapRef.current?.resize(), 200);
+        })
+        .catch(() => {});
     } else {
-      document.exitFullscreen().then(() => {
-        setIsFullscreen(false);
-        setTimeout(() => mapRef.current?.resize(), 200);
-      }).catch(err => console.warn(err));
+      document
+        .exitFullscreen()
+        .then(() => {
+          setIsFullscreen(false);
+          setTimeout(() => mapRef.current?.resize(), 200);
+        })
+        .catch(() => {});
     }
   };
 
   const toggleLayerVisibility = (layerKey) => {
-    setVisibleLayers(prev => {
+    setVisibleLayers((prev) => {
       const next = { ...prev, [layerKey]: !prev[layerKey] };
       const map = mapRef.current;
       if (!map || !mapLoaded || !map.isStyleLoaded()) return next;
 
       if (layerKey === 'boundaries') {
-        const fillLayer = 'custom-geojson-fill';
-        const lineLayer = 'custom-geojson-line';
         const visibility = next.boundaries ? 'visible' : 'none';
-        if (map.getLayer(fillLayer)) map.setLayoutProperty(fillLayer, 'visibility', visibility);
-        if (map.getLayer(lineLayer)) map.setLayoutProperty(lineLayer, 'visibility', visibility);
+        if (map.getLayer('custom-geojson-fill')) map.setLayoutProperty('custom-geojson-fill', 'visibility', visibility);
+        if (map.getLayer('custom-geojson-line')) map.setLayoutProperty('custom-geojson-line', 'visibility', visibility);
       } else if (layerKey === 'stations') {
-        const clusterLayer = 'clusters';
-        const clusterCount = 'cluster-count';
-        const unclustered = 'unclustered-point';
         const visibility = next.stations ? 'visible' : 'none';
-        if (map.getLayer(clusterLayer)) map.setLayoutProperty(clusterLayer, 'visibility', visibility);
-        if (map.getLayer(clusterCount)) map.setLayoutProperty(clusterCount, 'visibility', visibility);
-        if (map.getLayer(unclustered)) map.setLayoutProperty(unclustered, 'visibility', visibility);
+        ['clusters', 'cluster-count', 'unclustered-point'].forEach((id) => {
+          if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility);
+        });
       }
       return next;
     });
   };
 
+  const handleSearchPick = (item) => {
+    setMapSearch('');
+    setSearchFocused(false);
+    if (mapRef.current) {
+      mapRef.current.flyTo({
+        center: [item.lng, item.lat],
+        zoom: item.kind === 'marker' ? 12 : 9,
+        duration: 750,
+      });
+    }
+    if (item.kind === 'marker') {
+      const m = item.raw;
+      const payload = {
+        ...m,
+        id: m.station_id || m.id,
+        name: m.name || m.title,
+        coordinates: [item.lat, item.lng],
+      };
+      setSelectedStation(payload);
+      if (onSelectMarkerRef.current) onSelectMarkerRef.current(payload);
+    } else if (item.kind === 'feature' && onSelectFeatureRef.current) {
+      onSelectFeatureRef.current(item.props);
+    }
+  };
+
   // ---------------------------------------------------------------------------
-  // 4. RENDER BOUNDARY GEOJSON LAYER SAFELY
+  // 5. RENDER BOUNDARY GEOJSON LAYER
   // ---------------------------------------------------------------------------
   useEffect(() => {
     const map = mapRef.current;
@@ -355,74 +470,54 @@ export const MapLibreMap = ({
       const existingSource = map.getSource(sourceId);
       const safeData = geojsonData || { type: 'FeatureCollection', features: [] };
 
+      const fillColor = layerConfig?.fill?.['fill-color'] || GOV_PALETTE.governmentBlue;
+      const fillOpacity = layerConfig?.fill?.['fill-opacity'] !== undefined ? layerConfig.fill['fill-opacity'] : 0.16;
+      const lineColor = layerConfig?.line?.['line-color'] || GOV_PALETTE.primaryNavy;
+      const lineWidth = layerConfig?.line?.['line-width'] || 1.4;
+      const lineOpacity = layerConfig?.line?.['line-opacity'] !== undefined ? layerConfig.line['line-opacity'] : 0.75;
+
       if (existingSource) {
         existingSource.setData(safeData);
-
-        // Update paint properties dynamically if layer already exists
-        const fillId = 'custom-geojson-fill';
-        if (map.getLayer(fillId) && layerConfig?.fill) {
-          if (layerConfig.fill['fill-color']) {
-            map.setPaintProperty(fillId, 'fill-color', layerConfig.fill['fill-color']);
-          }
-          if (layerConfig.fill['fill-opacity'] !== undefined) {
-            map.setPaintProperty(fillId, 'fill-opacity', layerConfig.fill['fill-opacity']);
-          }
+        if (map.getLayer('custom-geojson-fill')) {
+          map.setPaintProperty('custom-geojson-fill', 'fill-color', fillColor);
+          map.setPaintProperty('custom-geojson-fill', 'fill-opacity', fillOpacity);
         }
-
-        const lineId = 'custom-geojson-line';
-        if (map.getLayer(lineId) && layerConfig?.line) {
-          if (layerConfig.line['line-color']) {
-            map.setPaintProperty(lineId, 'line-color', layerConfig.line['line-color']);
-          }
-          if (layerConfig.line['line-width'] !== undefined) {
-            map.setPaintProperty(lineId, 'line-width', layerConfig.line['line-width']);
-          }
+        if (map.getLayer('custom-geojson-line')) {
+          map.setPaintProperty('custom-geojson-line', 'line-color', lineColor);
+          map.setPaintProperty('custom-geojson-line', 'line-width', lineWidth);
+          map.setPaintProperty('custom-geojson-line', 'line-opacity', lineOpacity);
         }
       } else if (geojsonData) {
-        map.addSource(sourceId, {
-          type: 'geojson',
-          data: safeData
-        });
+        map.addSource(sourceId, { type: 'geojson', data: safeData });
 
-        // Add fill layer
-        const fillId = 'custom-geojson-fill';
-        if (!map.getLayer(fillId)) {
+        if (!map.getLayer('custom-geojson-fill')) {
           map.addLayer({
-            id: fillId,
+            id: 'custom-geojson-fill',
             type: 'fill',
             source: sourceId,
-            paint: {
-              'fill-color': layerConfig?.fill?.['fill-color'] || '#0ea5e9',
-              'fill-opacity': layerConfig?.fill?.['fill-opacity'] !== undefined ? layerConfig.fill['fill-opacity'] : 0.12
-            },
-            layout: {
-              visibility: visibleLayers.boundaries ? 'visible' : 'none'
-            }
+            paint: { 'fill-color': fillColor, 'fill-opacity': fillOpacity },
+            layout: { visibility: visibleLayers.boundaries ? 'visible' : 'none' },
           });
         }
 
-        // Add boundary line stroke
-        const lineId = 'custom-geojson-line';
-        if (!map.getLayer(lineId)) {
+        if (!map.getLayer('custom-geojson-line')) {
           map.addLayer({
-            id: lineId,
+            id: 'custom-geojson-line',
             type: 'line',
             source: sourceId,
-            paint: {
-              'line-color': layerConfig?.line?.['line-color'] || '#38bdf8',
-              'line-width': layerConfig?.line?.['line-width'] || 1.5,
-              'line-opacity': layerConfig?.line?.['line-opacity'] !== undefined ? layerConfig.line['line-opacity'] : 0.7
-            },
-            layout: {
-              visibility: visibleLayers.boundaries ? 'visible' : 'none'
-            }
+            paint: { 'line-color': lineColor, 'line-width': lineWidth, 'line-opacity': lineOpacity },
+            layout: { visibility: visibleLayers.boundaries ? 'visible' : 'none' },
           });
         }
       }
 
-      // Auto fit bounds if requested
+      // Only fit bounds when fitBounds prop actually changes, NOT when changing basemap styles
       if (fitBounds && Array.isArray(fitBounds) && fitBounds.length === 4) {
-        map.fitBounds(fitBounds, { padding: 40, duration: 800 });
+        const key = fitBounds.map((v) => Number(v).toFixed(4)).join(',');
+        if (prevFitBoundsKeyRef.current !== key) {
+          prevFitBoundsKeyRef.current = key;
+          map.fitBounds(fitBounds, { padding: 36, duration: 750 });
+        }
       }
     };
 
@@ -431,23 +526,28 @@ export const MapLibreMap = ({
     } else {
       map.once('styledata', renderBoundary);
     }
-  }, [geojsonData, layerConfig, mapLoaded, activeProviderKey, fitBounds]);
+  }, [geojsonData, layerConfig, mapLoaded, styleRevision, fitBounds]);
 
   // ---------------------------------------------------------------------------
-  // 5. CLUSTERED CHARGING STATIONS SOURCE & LAYERS SAFELY
+  // 6. CLUSTERED POINTS & SEMANTIC COLORED MARKERS
   // ---------------------------------------------------------------------------
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoaded) return;
 
-    // Filter valid markers defensively against NaN or missing coordinates
-    const validMarkers = (markers || []).filter(m => {
+    const validMarkers = (markers || []).filter((m) => {
       const lng = typeof m.lng === 'number' ? m.lng : m.longitude;
       const lat = typeof m.lat === 'number' ? m.lat : m.latitude;
-      return typeof lng === 'number' && typeof lat === 'number' && 
-             !isNaN(lng) && !isNaN(lat) && 
-             lng >= -180 && lng <= 180 && 
-             lat >= -90 && lat <= 90;
+      return (
+        typeof lng === 'number' &&
+        typeof lat === 'number' &&
+        !Number.isNaN(lng) &&
+        !Number.isNaN(lat) &&
+        lng >= -180 &&
+        lng <= 180 &&
+        lat >= -90 &&
+        lat <= 90
+      );
     });
 
     const stationsGeoJSON = {
@@ -459,13 +559,13 @@ export const MapLibreMap = ({
           type: 'Point',
           coordinates: [
             typeof m.lng === 'number' ? m.lng : m.longitude,
-            typeof m.lat === 'number' ? m.lat : m.latitude
-          ]
+            typeof m.lat === 'number' ? m.lat : m.latitude,
+          ],
         },
         properties: {
-          id: m.station_id || idx,
+          id: m.station_id || m.id || `PT-${idx + 1}`,
           name: m.name || m.title || 'Public Charging Station',
-          operator: m.operator || 'Unknown CPO',
+          operator: m.operator || 'CPO / Authority',
           power_kw: m.power_kw ?? m.total_power_kw ?? null,
           points: m.points ?? m.total_charging_points ?? null,
           status: m.status || 'OPERATIONAL',
@@ -478,16 +578,15 @@ export const MapLibreMap = ({
           connector_types: m.connector_types || 'CCS-2 / Type-2 AC',
           pricing_type: m.pricing_type || 'PAID',
           access_type: m.access_type || 'PUBLIC',
-          color: m.color || (m.is_synthetic ? '#f59e0b' : '#10b981')
-        }
-      }))
+          color: m.color || '',
+        },
+      })),
     };
 
     const sourceId = 'stations-clustered-source';
 
     const renderStationLayers = () => {
       if (!map.isStyleLoaded()) return;
-
       const existingSource = map.getSource(sourceId);
 
       if (existingSource) {
@@ -497,11 +596,10 @@ export const MapLibreMap = ({
           type: 'geojson',
           data: stationsGeoJSON,
           cluster: true,
-          clusterMaxZoom: 13,
-          clusterRadius: 50
+          clusterMaxZoom: 12,
+          clusterRadius: 46,
         });
 
-        // 1. Cluster circles
         if (!map.getLayer('clusters')) {
           map.addLayer({
             id: 'clusters',
@@ -512,32 +610,21 @@ export const MapLibreMap = ({
               'circle-color': [
                 'step',
                 ['get', 'point_count'],
-                '#3F7775', // Muted Teal (< 10)
+                GOV_PALETTE.governmentBlue,
                 10,
-                '#34495E', // Slate Blue (10 - 25)
+                GOV_PALETTE.secondaryNavy,
                 25,
-                '#172B3A'  // Deep Navy (> 25)
+                GOV_PALETTE.primaryNavy,
               ],
-              'circle-radius': [
-                'step',
-                ['get', 'point_count'],
-                16,
-                10,
-                22,
-                25,
-                28
-              ],
+              'circle-radius': ['step', ['get', 'point_count'], 15, 10, 20, 25, 25],
               'circle-stroke-width': 2,
-              'circle-stroke-color': '#ffffff',
-              'circle-opacity': 0.95
+              'circle-stroke-color': '#FFFFFF',
+              'circle-opacity': 0.94,
             },
-            layout: {
-              visibility: visibleLayers.stations ? 'visible' : 'none'
-            }
+            layout: { visibility: visibleLayers.stations ? 'visible' : 'none' },
           });
         }
 
-        // 2. Cluster count text
         if (!map.getLayer('cluster-count')) {
           map.addLayer({
             id: 'cluster-count',
@@ -548,15 +635,12 @@ export const MapLibreMap = ({
               'text-field': '{point_count_abbreviated}',
               'text-size': 11,
               'text-font': ['Open Sans Semibold'],
-              visibility: visibleLayers.stations ? 'visible' : 'none'
+              visibility: visibleLayers.stations ? 'visible' : 'none',
             },
-            paint: {
-              'text-color': '#ffffff'
-            }
+            paint: { 'text-color': '#FFFFFF' },
           });
         }
 
-        // 3. Unclustered individual points
         if (!map.getLayer('unclustered-point')) {
           map.addLayer({
             id: 'unclustered-point',
@@ -567,21 +651,21 @@ export const MapLibreMap = ({
               'circle-color': [
                 'case',
                 ['boolean', ['get', 'is_synthetic'], false],
-                '#C18A42', // Warm Amber for synthetic
+                GOV_PALETTE.warning,
+                ['!=', ['get', 'color'], ''],
+                ['get', 'color'],
                 ['==', ['get', 'status'], 'PLANNED'],
-                '#C18A42', // Warm Amber
+                GOV_PALETTE.warning,
                 ['==', ['get', 'status'], 'CANDIDATE'],
-                '#3F7775', // Muted Teal
-                '#52765B'  // Forest Green for operational
+                GOV_PALETTE.governmentBlue,
+                GOV_PALETTE.indiaGreen,
               ],
               'circle-radius': 6.5,
-              'circle-stroke-width': 1.8,
-              'circle-stroke-color': '#ffffff',
-              'circle-opacity': 0.95
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#FFFFFF',
+              'circle-opacity': 0.96,
             },
-            layout: {
-              visibility: visibleLayers.stations ? 'visible' : 'none'
-            }
+            layout: { visibility: visibleLayers.stations ? 'visible' : 'none' },
           });
         }
       }
@@ -592,124 +676,167 @@ export const MapLibreMap = ({
     } else {
       map.once('styledata', renderStationLayers);
     }
-  }, [markers, mapLoaded, activeProviderKey]);
+  }, [markers, mapLoaded, styleRevision]);
 
-  // Copy coordinates
   const handleCopyCoords = () => {
     if (!selectedStation?.coordinates) return;
     const [lat, lng] = selectedStation.coordinates;
     navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
     setCopiedCoords(true);
-    setTimeout(() => setCopiedCoords(false), 2000);
+    setTimeout(() => setCopiedCoords(false), 1800);
   };
 
   return (
-    <div 
-      ref={mapWrapperRef} 
-      className={`relative overflow-hidden rounded-lg bg-navy-950 border border-navy-800 ${className}`}
+    <div
+      ref={mapWrapperRef}
+      className={`relative overflow-hidden rounded-lg bg-gov-map border border-line shadow-card ${className}`}
     >
-      {/* Map Canvas */}
-      <div ref={mapContainer} className="w-full h-full min-h-[350px]" />
+      {/* MapLibre Canvas */}
+      <div ref={mapContainer} className="w-full h-full min-h-[340px]" />
 
-      {/* --------------------------------------------------------------------- */}
-      {/* MAP CONTROLS OVERLAY (TOP-RIGHT) */}
-      {/* --------------------------------------------------------------------- */}
+      {/* TOP-LEFT IN-MAP SEARCH CONTROL */}
+      {showSearch && (
+        <div className="absolute top-3 left-3 z-20 w-56 sm:w-64">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={mapSearch}
+              onChange={(e) => setMapSearch(e.target.value)}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+              placeholder="Find station or boundary..."
+              aria-label="Search map features"
+              className="w-full bg-surface border border-line rounded-md pl-8 pr-7 py-1.5 text-xs text-ink placeholder-ink-muted shadow-card focus:outline-none focus:border-gov-interactive"
+            />
+            {mapSearch && (
+              <button
+                onClick={() => setMapSearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          {searchFocused && searchResults.length > 0 && (
+            <div className="mt-1 bg-surface border border-line rounded-md shadow-panel py-1 max-h-56 overflow-y-auto text-xs">
+              {searchResults.map((item, idx) => (
+                <button
+                  key={idx}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSearchPick(item);
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 hover:bg-surface-muted flex items-center justify-between gap-2"
+                >
+                  <span className="font-medium text-ink truncate">{item.label}</span>
+                  <span className="text-[10px] font-mono text-ink-muted shrink-0">{item.sub}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TOP-RIGHT MAP TOOLBAR */}
       <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
-        <div className="flex items-center gap-1.5 p-1 rounded-md bg-navy-900 border border-navy-700 shadow-md">
-          {/* Basemap switcher */}
+        <div className="flex items-center gap-1 p-1 rounded-md bg-surface border border-line shadow-card">
           <button
-            onClick={() => setShowLayerSelector(!showLayerSelector)}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors ${
-              showLayerSelector ? 'bg-accent-teal/20 text-white font-semibold' : 'text-slate-300 hover:bg-navy-800 hover:text-white'
+            onClick={() => setShowLayerSelector((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+              showLayerSelector
+                ? 'bg-gov-blue text-white'
+                : 'text-ink-secondary hover:bg-surface-elevated hover:text-ink'
             }`}
-            title="Switch Basemap Style"
+            title="Switch basemap style & toggle layers"
           >
-            <Layers className="w-3.5 h-3.5 text-accent-teal" />
+            <Layers className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{activeProvider.label}</span>
           </button>
 
-          <span className="h-4 w-[1px] bg-navy-700"></span>
+          <span className="h-4 w-[1px] bg-line" />
 
-          {/* Reset Extent */}
           <button
             onClick={handleResetView}
-            className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-navy-800 transition-colors"
-            title="Reset Map Extent"
+            className="p-1.5 rounded text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-colors"
+            title="Reset map extent"
+            aria-label="Reset map extent"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
-
-          {/* Fullscreen */}
           <button
             onClick={handleToggleFullscreen}
-            className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-navy-800 transition-colors"
-            title={isFullscreen ? "Exit Fullscreen" : "Fullscreen Map"}
+            className="p-1.5 rounded text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-colors"
+            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen map'}
+            aria-label="Toggle fullscreen map"
           >
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
 
-          <span className="h-4 w-[1px] bg-navy-700"></span>
+          <span className="h-4 w-[1px] bg-line" />
 
-          {/* Zoom */}
           <button
             onClick={handleZoomIn}
-            className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-navy-800 transition-colors"
-            title="Zoom In"
+            className="p-1.5 rounded text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-colors"
+            title="Zoom in"
+            aria-label="Zoom in"
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={handleZoomOut}
-            className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-navy-800 transition-colors"
-            title="Zoom Out"
+            className="p-1.5 rounded text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-colors"
+            title="Zoom out"
+            aria-label="Zoom out"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Basemap Dropdown */}
         {showLayerSelector && (
-          <div className="w-64 p-2.5 bg-navy-900 border border-navy-700 rounded-lg shadow-xl text-xs space-y-2 z-30">
-            <div className="px-1 text-[10px] font-bold text-muted-grey uppercase tracking-wider">
-              Basemap Cartography
+          <div className="w-64 p-3 bg-surface border border-line rounded-lg shadow-panel text-xs space-y-2.5 z-30">
+            <div className="text-[10px] font-bold text-ink-muted uppercase tracking-wider font-mono">
+              Cartographic Basemap
             </div>
             <div className="space-y-1">
               {Object.entries(TILE_PROVIDERS).map(([key, provider]) => (
                 <button
                   key={key}
                   onClick={() => switchProvider(key)}
-                  className={`w-full text-left px-2.5 py-1.5 rounded-md flex items-center justify-between transition-colors ${
-                    activeProviderKey === key 
-                      ? 'bg-accent-teal/20 text-white font-semibold border border-accent-teal/40' 
-                      : 'text-slate-300 hover:bg-navy-800'
+                  className={`w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between transition-colors ${
+                    activeProviderKey === key
+                      ? 'bg-gov-blue text-white font-semibold'
+                      : 'text-ink-secondary hover:bg-surface-muted hover:text-ink'
                   }`}
                 >
                   <span>{provider.name}</span>
-                  {activeProviderKey === key && <span className="text-accent-teal">✓</span>}
+                  {activeProviderKey === key && <span>&#10003;</span>}
                 </button>
               ))}
             </div>
 
-            <div className="pt-2 border-t border-navy-800 space-y-1.5">
-              <div className="px-1 text-[10px] font-bold text-muted-grey uppercase tracking-wider">
-                Layer Visibility
+            <div className="pt-2 border-t border-line space-y-1.5">
+              <div className="text-[10px] font-bold text-ink-muted uppercase tracking-wider font-mono">
+                Vector Overlays
               </div>
-              <div className="flex items-center justify-between px-1 text-slate-300">
-                <span>Charging Stations</span>
+              <div className="flex items-center justify-between px-1 text-ink">
+                <span>Point Markers</span>
                 <button
                   onClick={() => toggleLayerVisibility('stations')}
-                  className="text-xs p-1 rounded hover:bg-navy-800"
+                  className="p-1 rounded hover:bg-surface-muted text-gov-blue"
+                  aria-label="Toggle charging stations layer"
                 >
-                  {visibleLayers.stations ? <Eye className="w-3.5 h-3.5 text-accent-teal" /> : <EyeOff className="w-3.5 h-3.5 text-muted-grey" />}
+                  {visibleLayers.stations ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-ink-muted" />}
                 </button>
               </div>
-              <div className="flex items-center justify-between px-1 text-slate-300">
-                <span>Administrative Boundaries</span>
+              <div className="flex items-center justify-between px-1 text-ink">
+                <span>Boundaries &amp; Grids</span>
                 <button
                   onClick={() => toggleLayerVisibility('boundaries')}
-                  className="text-xs p-1 rounded hover:bg-navy-800"
+                  className="p-1 rounded hover:bg-surface-muted text-gov-blue"
+                  aria-label="Toggle boundaries layer"
                 >
-                  {visibleLayers.boundaries ? <Eye className="w-3.5 h-3.5 text-accent-teal" /> : <EyeOff className="w-3.5 h-3.5 text-muted-grey" />}
+                  {visibleLayers.boundaries ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-ink-muted" />}
                 </button>
               </div>
             </div>
@@ -717,203 +844,165 @@ export const MapLibreMap = ({
         )}
       </div>
 
-      {/* --------------------------------------------------------------------- */}
-      {/* BOTTOM STATUS BAR: COORDINATES + SCALE + ATTRIBUTION */}
-      {/* --------------------------------------------------------------------- */}
-      <div className="absolute bottom-1 left-28 right-2 z-10 flex items-center justify-between pointer-events-none text-[10px] text-muted-grey">
-        <div className="px-2 py-0.5 rounded bg-navy-950/90 border border-navy-800 font-mono pointer-events-auto shadow-sm">
+      {/* BOTTOM STATUS BAR: COORDINATES + ATTRIBUTION */}
+      <div className="absolute bottom-1.5 left-28 right-2 z-10 flex items-center justify-between gap-2 pointer-events-none text-[10px] text-ink-secondary">
+        <div className="px-2 py-0.5 rounded bg-surface border border-line font-mono pointer-events-auto shadow-sm truncate">
           {cursorCoords ? (
             <span>
-              Lat: {cursorCoords.lat}&deg; &bull; Lon: {cursorCoords.lng}&deg; &bull; Zoom: {cursorCoords.zoom}
+              Lat {cursorCoords.lat}&deg; &bull; Lon {cursorCoords.lng}&deg; &bull; Z{cursorCoords.zoom}
             </span>
           ) : (
             <span>CRS: EPSG:4326 (WGS 84)</span>
           )}
         </div>
 
-        <div className="hidden sm:block px-2 py-0.5 rounded bg-navy-950/90 border border-navy-800 pointer-events-auto">
+        <div className="hidden sm:block px-2 py-0.5 rounded bg-surface border border-line pointer-events-auto truncate max-w-xs">
           <span dangerouslySetInnerHTML={{ __html: activeProvider.attribution }} />
         </div>
       </div>
 
-      {/* --------------------------------------------------------------------- */}
-      {/* COLLAPSIBLE MAP LEGEND */}
-      {/* --------------------------------------------------------------------- */}
+      {/* BOTTOM-RIGHT LEGEND */}
       <div className="absolute bottom-8 right-3 z-20">
         {showLegend ? (
-          <div className="p-3 rounded-lg bg-navy-900 border border-navy-700 shadow-xl text-xs space-y-2 max-w-xs">
-            <div className="flex items-center justify-between pb-1.5 border-b border-navy-800">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-grey">Map Legend</span>
-              <button 
+          <div className="p-2.5 rounded-md bg-surface border border-line shadow-panel text-xs space-y-1.5 max-w-[230px]">
+            <div className="flex items-center justify-between pb-1 border-b border-line gap-3">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted font-mono">
+                Legend
+              </span>
+              <button
                 onClick={() => setShowLegend(false)}
-                className="text-muted-grey hover:text-slate-300 text-[10px]"
+                className="text-ink-muted hover:text-ink text-[10px] font-mono"
               >
                 Hide
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-slate-300">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent-green border border-white"></span>
-                <span>Operational Site</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent-amber border border-white"></span>
-                <span>Planned Site</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent-teal border border-white"></span>
-                <span>Candidate Site</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent-amber border border-white"></span>
-                <span>Synthetic Demo</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-1 bg-slate-header rounded"></span>
-                <span>Boundary</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent-teal text-[8px] text-white flex items-center justify-center font-bold">10</span>
-                <span>Station Cluster</span>
-              </div>
+            <div className="space-y-1 text-[11px] text-ink">
+              {activeLegend.map((item, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-white shrink-0 shadow-xs"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </div>
+              ))}
             </div>
           </div>
         ) : (
           <button
             onClick={() => setShowLegend(true)}
-            className="px-2.5 py-1 rounded-md bg-navy-900 border border-navy-700 text-[11px] text-slate-300 hover:text-white shadow-md"
+            className="px-2.5 py-1 rounded bg-surface border border-line text-[11px] font-medium text-ink-secondary hover:text-ink shadow-card"
           >
-            Show Legend
+            Legend
           </button>
         )}
       </div>
 
-      {/* --------------------------------------------------------------------- */}
-      {/* RICH INTERACTIVE STATION DRAWER ON MARKER CLICK */}
-      {/* --------------------------------------------------------------------- */}
+      {/* STATION / MARKER INSPECTOR DRAWER */}
       {selectedStation && (
-        <div className="absolute top-3 left-3 w-80 max-h-[92%] overflow-y-auto bg-navy-900 border border-navy-700 rounded-xl shadow-2xl p-4 text-xs space-y-4 z-40 animate-in fade-in slide-in-from-left duration-200">
-          <div className="flex items-start justify-between pb-2 border-b border-navy-800">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  selectedStation.is_synthetic 
-                    ? 'bg-accent-amber/15 text-accent-amber border border-accent-amber/30'
-                    : 'bg-accent-green/15 text-accent-green border border-accent-green/30'
-                }`}>
-                  {selectedStation.is_synthetic ? 'SYNTHETIC DEMO' : selectedStation.status}
+        <div className="absolute top-12 left-3 w-72 sm:w-80 max-h-[82%] overflow-y-auto bg-surface border border-line rounded-lg shadow-panel p-3.5 text-xs space-y-3 z-30">
+          <div className="flex items-start justify-between pb-2 border-b border-line gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono border ${
+                    selectedStation.is_synthetic
+                      ? 'bg-gov-warning/15 text-[#A57016] border-gov-warning/30'
+                      : 'bg-gov-green/15 text-gov-green border-gov-green/30'
+                  }`}
+                >
+                  {selectedStation.is_synthetic ? 'SYNTHETIC' : selectedStation.status}
                 </span>
-                <span className="text-[10px] text-muted-grey font-mono">
-                  {selectedStation.id || 'EV-STATION'}
+                <span className="text-[10px] text-ink-muted font-mono truncate">
+                  {selectedStation.id}
                 </span>
               </div>
-              <h3 className="text-sm font-bold text-white mt-1 leading-snug">
+              <h4 className="text-sm font-bold text-ink mt-1 leading-snug">
                 {selectedStation.name}
-              </h3>
+              </h4>
             </div>
             <button
               onClick={() => setSelectedStation(null)}
-              className="p-1 rounded-md hover:bg-navy-800 text-muted-grey hover:text-white transition-colors"
+              className="p-1 rounded hover:bg-surface-muted text-ink-muted hover:text-ink shrink-0"
+              aria-label="Close marker inspector"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Section 1: Station Info */}
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-accent-teal">
-              1. Station Information
+          <div className="p-2.5 rounded bg-surface-muted border border-line space-y-1.5 text-ink-secondary">
+            <div className="flex justify-between gap-2">
+              <span>Operator / Authority:</span>
+              <span className="font-semibold text-ink text-right">{selectedStation.operator || 'N/A'}</span>
             </div>
-            <div className="p-2.5 rounded-lg bg-navy-850 border border-navy-700 space-y-1 text-slate-300">
-              <div className="flex justify-between">
-                <span className="text-muted-grey">Operator:</span>
-                <span className="font-semibold text-white">{selectedStation.operator || 'Not available'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-grey">Location:</span>
-                <span className="text-right font-medium max-w-[160px] truncate">{selectedStation.address || `${selectedStation.district || 'Maharashtra'}, India`}</span>
-              </div>
-              <div className="flex justify-between items-center pt-1 border-t border-navy-800">
-                <span className="text-muted-grey">Coordinates:</span>
-                {selectedStation.coordinates ? (
-                  <button
-                    onClick={handleCopyCoords}
-                    className="flex items-center gap-1 font-mono text-[11px] text-accent-teal hover:underline"
-                    title="Click to copy coordinates"
-                  >
-                    <span>{selectedStation.coordinates[0]?.toFixed(4)}, {selectedStation.coordinates[1]?.toFixed(4)}</span>
-                    {copiedCoords ? <Check className="w-3 h-3 text-accent-green" /> : <Copy className="w-3 h-3" />}
-                  </button>
-                ) : (
-                  <span className="text-muted-grey">Not available</span>
-                )}
-              </div>
+            <div className="flex justify-between gap-2">
+              <span>Location:</span>
+              <span className="text-right font-medium text-ink truncate max-w-[165px]">
+                {selectedStation.address || `${selectedStation.district || 'Maharashtra'}, India`}
+              </span>
+            </div>
+            <div className="flex justify-between items-center pt-1 border-t border-line">
+              <span>Lat / Lon:</span>
+              {selectedStation.coordinates ? (
+                <button
+                  onClick={handleCopyCoords}
+                  className="inline-flex items-center gap-1 font-mono text-[11px] text-gov-blue hover:underline"
+                  title="Copy coordinates"
+                >
+                  <span>
+                    {selectedStation.coordinates[0]?.toFixed(4)}, {selectedStation.coordinates[1]?.toFixed(4)}
+                  </span>
+                  {copiedCoords ? <Check className="w-3 h-3 text-gov-green" /> : <Copy className="w-3 h-3" />}
+                </button>
+              ) : (
+                <span>N/A</span>
+              )}
             </div>
           </div>
 
-          {/* Section 2: Charging Infrastructure */}
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-accent-amber font-mono">
-              2. Charging Infrastructure
-            </div>
-            <div className="p-2.5 rounded-lg bg-navy-850 border border-navy-700 space-y-1 text-slate-300 text-xs">
+          {(selectedStation.points !== null || selectedStation.power_kw !== null) && (
+            <div className="p-2.5 rounded bg-surface-muted border border-line space-y-1 text-ink-secondary">
+              {selectedStation.points !== null && (
+                <div className="flex justify-between">
+                  <span>Charging Points:</span>
+                  <span className="font-bold text-gov-green font-mono">{selectedStation.points} pts</span>
+                </div>
+              )}
+              {selectedStation.power_kw !== null && (
+                <div className="flex justify-between">
+                  <span>Rated Capacity:</span>
+                  <span className="font-bold text-ink font-mono">{selectedStation.power_kw} kW</span>
+                </div>
+              )}
               <div className="flex justify-between">
-                <span className="text-muted-grey">Charging Points:</span>
-                <span className="font-bold text-accent-green font-mono">{selectedStation.points ?? 'Not available'} points</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-grey">Total Rated Power:</span>
-                <span className="font-bold text-white font-mono">{selectedStation.power_kw ? `${selectedStation.power_kw} kW` : 'Not available'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-grey">Connectors:</span>
-                <span className="font-medium text-slate-200">{selectedStation.connector_types || 'CCS-2 / Type-2'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-grey">Access &amp; Pricing:</span>
-                <span className="capitalize">{selectedStation.access_type?.toLowerCase() || 'Public'} &bull; {selectedStation.pricing_type?.toLowerCase() || 'Paid'}</span>
+                <span>Connectors:</span>
+                <span className="font-medium text-ink">{selectedStation.connector_types || 'CCS-2 / Type-2'}</span>
               </div>
             </div>
-            <div className="text-[10px] text-muted-grey px-1 font-mono">
-              * Note: Connector count reflects individual nozzles; station count reflects physical facilities.
-            </div>
-          </div>
+          )}
 
-          {/* Section 3: Data Provenance */}
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#86af8f] font-mono">
-              3. Data Provenance &amp; Audit
-            </div>
-            <div className="p-2.5 rounded-lg bg-navy-850 border border-navy-700 space-y-1 text-slate-300 text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-muted-grey">Source Directory:</span>
-                <span className="font-medium text-white">{selectedStation.source_name || 'BEE EV Yatra'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-grey">Audit Status:</span>
-                <span className="font-bold text-[#86af8f] font-mono">
-                  {selectedStation.is_synthetic ? 'DEMO DATASET' : 'VERIFIED PHYSICAL SITE'}
-                </span>
-              </div>
-            </div>
+          <div className="flex items-center justify-between text-[10px] font-mono text-ink-muted pt-1 border-t border-line">
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="w-3 h-3 text-gov-blue" />
+              {selectedStation.source_name || 'BEE EV Yatra'}
+            </span>
+            <span>{selectedStation.is_synthetic ? 'Sandbox' : 'Observed Site'}</span>
           </div>
         </div>
       )}
 
-      {/* --------------------------------------------------------------------- */}
-      {/* ERROR BOUNDARY DISPLAY */}
-      {/* --------------------------------------------------------------------- */}
+      {/* NON-FATAL MAP ERROR OVERLAY */}
       {mapError && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/90 text-white p-6 z-30">
-          <AlertCircle className="w-10 h-10 text-rose-500 mb-2" />
-          <h4 className="text-base font-semibold text-slate-200">Map Rendering Notice</h4>
-          <p className="text-xs text-slate-400 mt-1 max-w-md text-center">{mapError}</p>
-          <button 
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-canvas text-ink p-6 z-30">
+          <AlertCircle className="w-9 h-9 text-gov-danger mb-2" />
+          <h4 className="text-sm font-semibold text-ink">Map Rendering Notice</h4>
+          <p className="text-xs text-ink-secondary mt-1 max-w-md text-center">{mapError}</p>
+          <button
             onClick={() => window.location.reload()}
-            className="mt-4 px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+            className="gov-btn-primary mt-4 px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            Reload Map Canvas
+            <span>Reload Map Canvas</span>
           </button>
         </div>
       )}

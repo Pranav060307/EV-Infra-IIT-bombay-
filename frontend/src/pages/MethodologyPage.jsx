@@ -1,315 +1,398 @@
 import React, { useState } from 'react';
-import { 
-  BookOpen, 
-  FileCheck, 
-  CheckCircle2, 
-  Layers, 
-  Compass, 
-  TrendingUp, 
-  Sparkles, 
-  ShieldCheck, 
-  Info,
+import { Link } from 'react-router-dom';
+import {
+  BookOpen,
+  Compass,
   Scale,
-  Database,
-  ExternalLink
+  TrendingUp,
+  Sparkles,
+  AlertTriangle,
+  Globe,
+  ShieldCheck,
+  ArrowUpRight,
 } from 'lucide-react';
+import PageHeader from '../components/common/PageHeader';
+import ProvenanceBadge from '../components/common/ProvenanceBadge';
+
+const SECTIONS = [
+  { id: 'scope', label: '1. Geographic Scope', icon: Globe },
+  { id: 'crs', label: '2. CRS & Geodesy', icon: Compass },
+  { id: 'cgi-mop', label: '3. CGI & MoP 2024', icon: Scale },
+  { id: 'forecasting', label: '4. Demand Forecasting', icon: TrendingUp },
+  { id: 'siting', label: '5. MCDA & MCLP Siting', icon: Sparkles },
+  { id: 'limitations', label: '6. Disclosed Limitations', icon: AlertTriangle },
+];
 
 export const MethodologyPage = () => {
-  const [activeSection, setActiveSection] = useState('overview');
+  const [activeSection, setActiveSection] = useState('scope');
 
-  const sections = [
-    { id: 'overview', title: '1. Project Overview & Research Goals' },
-    { id: 'geographic_scope', title: '2. 3-Tier Geographic Scope' },
-    { id: 'data_provenance', title: '3. Data Provenance & Verification' },
-    { id: 'crs_standards', title: '4. Coordinate Reference Systems (CRS)' },
-    { id: 'cgi_formula', title: '5. Charging Gap Index (CGI) Formula' },
-    { id: 'policy_benchmarks', title: '6. MoP 2024 Policy Benchmarks' },
-    { id: 'forecasting_model', title: '7. Demand Forecasting Formulation' },
-    { id: 'smart_siting_mclp', title: '8. Smart Siting & MCLP Formulation' },
-    { id: 'limitations', title: '9. Engineering Assumptions & Limitations' },
-    { id: 'bibliography', title: '10. Official Source Bibliography' }
-  ];
+  const scrollToSection = (id) => {
+    setActiveSection(id);
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   return (
-    <div className="p-8 space-y-8 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="pb-6 border-b border-slate-700/60">
-        <div className="flex items-center gap-2">
-          <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-[#52765B]/15 text-[#86af8f] border border-[#52765B]/30 font-mono">
-            Methodology &amp; Standards
-          </span>
-          <span className="text-xs text-slate-300 flex items-center gap-1 font-mono">
-            <ShieldCheck className="w-3.5 h-3.5 text-accent-green" />
-            Ministry of Power (Sept 2024) &amp; PM E-DRIVE Aligned
-          </span>
-        </div>
-        <h2 className="text-2xl font-bold tracking-tight text-white mt-1">
-          ChargeAtlas India — Comprehensive Analytical Formulations &amp; Standards
-        </h2>
-        <p className="text-sm text-slate-300 mt-1">
-          Mathematically transparent, peer-reviewable methodology driving spatial gap analysis, demand forecasting, and smart siting.
-        </p>
-      </div>
+    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-5">
+      <PageHeader
+        title="Technical Methodology, Geodesy & Statutory Specifications"
+        subtitle="Audit-traceable documentation of coordinate reference projections, Ministry of Power (MoP 17.09.2024) compliance rules, parametric EV demand forecasting equations, and MCDA/MCLP siting mathematics."
+        sourceType="OFFICIAL"
+        scope="India State Overview • Maharashtra (35 Polygons / 36 Districts) • Pune Grid • Samruddhi Corridor"
+        sourceLabel="MoP Guidelines 2024, Survey of India, MoRTH VAHAN 4, BEE EV Yatra, NITI Aayog"
+        freshness="Phase 9 Verified Baseline"
+        actions={
+          <Link
+            to="/data-management"
+            className="gov-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Open Trust Register</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        }
+      />
 
-      {/* Main Grid: Section Navigation (Left) + Content (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-        {/* Navigation Sidebar */}
-        <div className="space-y-1.5 lg:col-span-1">
-          <div className="text-xs font-mono uppercase text-slate-400 font-bold px-3 py-1">Sections</div>
-          {sections.map(s => (
-            <button
-              key={s.id}
-              onClick={() => setActiveSection(s.id)}
-              className={`w-full text-left px-3.5 py-2 rounded-xl text-xs font-medium transition-all ${
-                activeSection === s.id
-                  ? 'bg-accent-teal/15 text-[#5fa3a0] border border-accent-teal/30 font-semibold'
-                  : 'text-slate-400 hover:text-white hover:bg-navy-900/60'
-              }`}
-            >
-              {s.title}
-            </button>
-          ))}
-        </div>
+      {/* Responsive Section Navigation Bar (horizontal on <lg, sticky rail on lg+) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <aside className="lg:col-span-3 lg:sticky lg:top-20">
+          <div className="gov-card p-2 flex lg:flex-col gap-1 overflow-x-auto">
+            {SECTIONS.map((sec) => {
+              const Icon = sec.icon;
+              const isActive = activeSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => scrollToSection(sec.id)}
+                  className={`flex items-center gap-2 px-3 py-2 rounded text-xs font-semibold whitespace-nowrap text-left transition-colors ${
+                    isActive
+                      ? 'bg-gov-blue text-white'
+                      : 'text-ink-secondary hover:bg-surface-muted hover:text-ink'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{sec.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
 
-        {/* Content Panel */}
-        <div className="lg:col-span-3 space-y-6">
-          {/* Section 1: Overview */}
-          {activeSection === 'overview' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-emerald-400 font-bold text-base">
-                <BookOpen className="w-5 h-5" />
-                <span>1. Project Overview & Research Objectives</span>
+        {/* Documentation Body */}
+        <div className="lg:col-span-9 space-y-5">
+          {/* 1. Geographic Scope */}
+          <section id="scope" className="gov-card p-5 space-y-4 scroll-mt-20">
+            <div className="flex items-center justify-between gap-2 flex-wrap border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-gov-blue" />
+                <h3 className="text-base font-bold text-ink">
+                  1. Geographic Scope & Verified Spatial Inventory
+                </h3>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                ChargeAtlas India is an enterprise-grade GIS analytical and decision-support platform engineered for the <strong>IIT Bombay Techfest 2026–27 EV Infrastructure Map India Challenge</strong> (in collaboration with the Ministry of Heavy Industries [MHI] and ICAT).
-              </p>
-              <div className="space-y-2 text-xs text-slate-400">
-                <div className="font-semibold text-white">Core Research Objectives:</div>
-                <ul className="list-disc list-inside space-y-1.5 pl-2">
-                  <li>Link authentic RTO vehicle registrations to physical geocoded public charging facilities.</li>
-                  <li>Identify geographical charging deficits using multi-criteria spatial indexes rather than simple per-capita counts.</li>
-                  <li>Benchmark national highway networks and urban municipal areas against the <em>Ministry of Power (MoP) September 2024 Revised Guidelines</em>.</li>
-                  <li>Provide transparent, evidence-backed candidate site recommendations using Maximal Covering Location Problem (MCLP) algorithms.</li>
-                </ul>
+              <ProvenanceBadge type="OBSERVED" compact />
+            </div>
+
+            <p className="text-xs md:text-sm text-ink-secondary leading-relaxed">
+              ChargeAtlas India organizes geospatial EV infrastructure intelligence across four
+              verified analytical scales—never mixing coarse state-level estimates with unverified
+              synthetic grids:
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="gov-card-muted p-3.5 space-y-1">
+                <div className="font-bold text-ink">Level 2: Maharashtra State & 36 Districts</div>
+                <p className="text-ink-secondary leading-relaxed">
+                  <strong>35</strong> mapped boundary polygons (SOI shapefile unifies Mumbai City &
+                  Mumbai Suburban cleanly into a single polygon while retaining{' '}
+                  <strong>36</strong> district tabular VAHAN records), <strong>886,752</strong>{' '}
+                  cumulative VAHAN EVs (baseline core passenger census 484,305), and{' '}
+                  <strong>96 public charging points across 25 BEE EV Yatra hub stations</strong>.
+                </p>
+              </div>
+              <div className="gov-card-muted p-3.5 space-y-1">
+                <div className="font-bold text-ink">Level 3A: Pune Municipal Urban 1 km² Grid</div>
+                <p className="text-ink-secondary leading-relaxed">
+                  Covers <strong>516.18 km²</strong> across <strong>607 uniform 1 km × 1 km</strong>{' '}
+                  UTM cells. Only <strong>4.9%</strong> of cells lie within 1 km reach of a charger (
+                  <strong>1.65%</strong> contain a charger inside the cell), while{' '}
+                  <strong>219 cells (36.1%)</strong> experience &gt;3 km charging isolation deserts.
+                </p>
+              </div>
+              <div className="gov-card-muted p-3.5 space-y-1 sm:col-span-2">
+                <div className="font-bold text-ink">
+                  Level 3B: Hindu Hrudaysamrat Balasaheb Thackeray Maharashtra Samruddhi Mahamarg
+                </div>
+                <p className="text-ink-secondary leading-relaxed">
+                  <strong>701 km</strong> statutory design length (<strong>644.3 km</strong>{' '}
+                  calculated WGS-84 geodetic vector center-line), tracked across{' '}
+                  <strong>24 segments</strong> and <strong>17 interchange nodes</strong>. Achieves{' '}
+                  <strong>27.3%</strong> compliance with the 20 km spacing norm (5 km interchange
+                  buffer: 14 stations within off-highway interchange influence;{' '}
+                  <strong>0.0% compliance</strong> with the MoP 100 km / ≥240 kW heavy-duty mainline
+                  charger requirement).
+                </p>
               </div>
             </div>
-          )}
+          </section>
 
-          {/* Section 2: Geographic Scope */}
-          {activeSection === 'geographic_scope' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-cyan-400 font-bold text-base">
-                <Compass className="w-5 h-5" />
-                <span>2. 3-Tier Geographic Scope</span>
+          {/* 2. CRS Standards */}
+          <section id="crs" className="gov-card p-5 space-y-4 scroll-mt-20">
+            <div className="flex items-center justify-between gap-2 flex-wrap border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Compass className="w-4 h-4 text-gov-blue" />
+                <h3 className="text-base font-bold text-ink">
+                  2. Coordinate Reference Systems (CRS) & Geodetic Standards
+                </h3>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <div className="p-4 rounded-xl bg-slate-800/40 border border-slate-800 space-y-2">
-                  <div className="font-bold text-emerald-400">Level 1: All-India</div>
-                  <p className="text-slate-400">Pan-India state-wise EV adoption intensity, national public charging directory (BEE EV Yatra), and interstate corridor benchmarks.</p>
-                </div>
-                <div className="p-4 rounded-xl bg-slate-800/40 border border-slate-800 space-y-2">
-                  <div className="font-bold text-cyan-400">Level 2: Maharashtra</div>
-                  <p className="text-slate-400">36 administrative districts; disaggregated 2W, 3W, 4W, and Bus fleet distribution (886,752 EVs); 68 verified public charging points.</p>
-                </div>
-                <div className="p-4 rounded-xl bg-slate-800/40 border border-slate-800 space-y-2">
-                  <div className="font-bold text-purple-400">Level 3: Micro Focus</div>
-                  <p className="text-slate-400"><strong>Pune Urban:</strong> 516.18 km² municipal area, 607 metric 1km² cells.<br /><strong>Samruddhi Mahamarg:</strong> 701 km expressway, 17 interchanges, 20km buffer.</p>
-                </div>
+              <ProvenanceBadge type="OFFICIAL" compact />
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="gov-table-head uppercase text-[10px] font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3">EPSG Code</th>
+                    <th className="py-2.5 px-3">Projection Name</th>
+                    <th className="py-2.5 px-3">Role in ChargeAtlas India</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  <tr>
+                    <td className="py-2.5 px-3 font-mono font-bold text-ink">EPSG:4326</td>
+                    <td className="py-2.5 px-3 text-ink">WGS 84 Geographic</td>
+                    <td className="py-2.5 px-3 text-ink-secondary">
+                      Canonical GeoJSON storage, station coordinates, and spherical Haversine great-circle calculations.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-mono font-bold text-gov-green dark:text-[#4AD2B3]">
+                      EPSG:32643
+                    </td>
+                    <td className="py-2.5 px-3 text-ink">WGS 84 / UTM Zone 43N</td>
+                    <td className="py-2.5 px-3 text-ink-secondary">
+                      Exact Euclidean area and metric buffering across Pune (516.18 km²), Konkan, Nashik, and Western Maharashtra (72°E–78°E).
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-mono font-bold text-gov-green dark:text-[#4AD2B3]">
+                      EPSG:32644
+                    </td>
+                    <td className="py-2.5 px-3 text-ink">WGS 84 / UTM Zone 44N</td>
+                    <td className="py-2.5 px-3 text-ink-secondary">
+                      Eastern Maharashtra / Vidarbha metric corridor projection (&gt;78°E, Nagpur–Wardha Samruddhi terminus segments).
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-mono font-bold text-ink-muted">EPSG:3857</td>
+                    <td className="py-2.5 px-3 text-ink">WGS 84 / Pseudo-Mercator</td>
+                    <td className="py-2.5 px-3 text-ink-secondary">
+                      Strictly MapLibre tile rendering only; explicitly excluded from area/distance math to eliminate sec(φ) latitude distortion.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* 3. CGI & MoP 2024 */}
+          <section id="cgi-mop" className="gov-card p-5 space-y-4 scroll-mt-20">
+            <div className="flex items-center justify-between gap-2 flex-wrap border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Scale className="w-4 h-4 text-gov-blue" />
+                <h3 className="text-base font-bold text-ink">
+                  3. Charging Gap Index (CGI) & MoP 17 Sept 2024 Norms
+                </h3>
+              </div>
+              <ProvenanceBadge type="CALCULATED" compact />
+            </div>
+
+            <div className="gov-card-muted p-3.5 font-mono text-xs text-ink border border-line overflow-x-auto">
+              CGI_i = w_1 · gap_ev_score_i + w_2 · gap_spatial_score_i + w_3 · gap_pop_score_i + w_4 · gap_highway_score_i
+            </div>
+
+            <p className="text-xs md:text-sm text-ink-secondary leading-relaxed">
+              Default normalized priority weights are <strong>35%</strong> EV Registration Load,{' '}
+              <strong>30%</strong> Spatial Charging Isolation, <strong>20%</strong> Population Density
+              Pressure, and <strong>15%</strong> Arterial Highway Proximity. Every sub-score is an{' '}
+              <em>unmet deficit score</em> normalized to [0, 100], where higher CGI indicates urgent
+              planning priority. Real-time slider adjustments normalize custom weights to sum to
+              100% cleanly across both FastAPI and Static Edge runtimes.
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="gov-card-muted p-3 border-t-2 border-t-gov-blue">
+                <div className="font-mono text-[10px] text-ink-muted uppercase">Clause 11(1)(a)</div>
+                <div className="font-bold text-ink mt-0.5">Urban 1 km × 1 km Grid</div>
+                <p className="text-ink-secondary mt-1">
+                  Minimum one public charging station within a 1 km × 1 km urban grid (~0.71 km worst-case reach). Pune stands at <strong>4.9%</strong> 1 km reach.
+                </p>
+              </div>
+              <div className="gov-card-muted p-3 border-t-2 border-t-gov-warning">
+                <div className="font-mono text-[10px] text-ink-muted uppercase">Clause 11(1)(b)</div>
+                <div className="font-bold text-ink mt-0.5">Highway 20 km Spacing</div>
+                <p className="text-ink-secondary mt-1">
+                  At least one station every 20 km on both sides of expressways. Samruddhi corridor achieves <strong>27.3%</strong> segment compliance via interchange buffers.
+                </p>
+              </div>
+              <div className="gov-card-muted p-3 border-t-2 border-t-gov-danger">
+                <div className="font-mono text-[10px] text-ink-muted uppercase">Clause 11(1)(c)</div>
+                <div className="font-bold text-ink mt-0.5">Heavy EV 100 km / ≥240 kW</div>
+                <p className="text-ink-secondary mt-1">
+                  Heavy-duty buses & trucks require ≥240 kW high-power bays every 100 km.{' '}
+                  <strong>0.0%</strong> verified on Samruddhi mainline today.
+                </p>
               </div>
             </div>
-          )}
+          </section>
 
-          {/* Section 3: Data Provenance */}
-          {activeSection === 'data_provenance' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-emerald-400 font-bold text-base">
-                <ShieldCheck className="w-5 h-5" />
-                <span>3. Data Provenance & Cryptographic Verification</span>
+          {/* 4. Demand Forecasting */}
+          <section id="forecasting" className="gov-card p-5 space-y-4 scroll-mt-20">
+            <div className="flex items-center justify-between gap-2 flex-wrap border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-gov-blue" />
+                <h3 className="text-base font-bold text-ink">
+                  4. Fleet & Public Energy Demand Forecasting Equations
+                </h3>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Under the platform's <strong>Absolute Data Authenticity Rule</strong>, all production analytics are computed strictly from verified primary government sources. Synthetic demonstration datasets are strictly isolated (`is_synthetic = True`) and excluded from analytical pipelines.
-              </p>
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs space-y-2 text-slate-300">
-                <div>Verification Standards Enforced:</div>
-                <div className="text-emerald-400">&bull; Cryptographic Hash: SHA-256 computed for every dataset file.</div>
-                <div className="text-cyan-400">&bull; Bounding Box: Latitude 6.0&deg;–38.0&deg; N, Longitude 68.0&deg;–98.0&deg; E.</div>
-                <div className="text-amber-400">&bull; Deduplication: Haversine distance (&lt;100m) + RapidFuzz string similarity (&ge;65%).</div>
+              <div className="flex items-center gap-1.5">
+                <ProvenanceBadge type="MODELLED" compact />
+                <ProvenanceBadge type="SCENARIO" compact />
               </div>
             </div>
-          )}
 
-          {/* Section 4: CRS Standards */}
-          {activeSection === 'crs_standards' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-amber-400 font-bold text-base">
-                <Layers className="w-5 h-5" />
-                <span>4. Coordinate Reference Systems (CRS) Standards</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Accurate spatial distance and area calculations require mathematically rigorous CRS management. Standard Web Mercator (EPSG:3857) introduces severe areal distortion away from the equator and is restricted strictly to visual web-map rendering.
-              </p>
-              <div className="overflow-x-auto text-xs">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-950/60 text-slate-400 font-semibold border-b border-slate-800">
-                    <tr>
-                      <th className="py-2.5 px-3">CRS Code</th>
-                      <th className="py-2.5 px-3">Name / Projection</th>
-                      <th className="py-2.5 px-3">Role in Platform</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60 text-slate-300">
-                    <tr>
-                      <td className="py-2.5 px-3 font-mono font-bold text-emerald-400">EPSG:4326</td>
-                      <td className="py-2.5 px-3">WGS 84 (Geographic Lat/Lon)</td>
-                      <td className="py-2.5 px-3 text-slate-400">Database storage & GeoJSON serialization.</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 px-3 font-mono font-bold text-cyan-400">EPSG:32643</td>
-                      <td className="py-2.5 px-3">UTM Zone 43N (Transverse Mercator)</td>
-                      <td className="py-2.5 px-3 text-slate-400">Metric distance (meters), 1km² urban grid generation, 20km highway buffering.</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 px-3 font-mono font-bold text-slate-400">EPSG:3857</td>
-                      <td className="py-2.5 px-3">Web Mercator (Spherical)</td>
-                      <td className="py-2.5 px-3 text-slate-400">Frontend MapLibre GL JS raster tile display only.</td>
-                    </tr>
-                  </tbody>
-                </table>
+            <p className="text-xs md:text-sm text-ink-secondary leading-relaxed">
+              Multi-horizon fleet forecasts (2025–2030) use a{' '}
+              <strong>Parametric Multi-Segment CAGR Formulation</strong> calibrated against VAHAN
+              2021–2024 historical registration milestones and cross-checked with OLS exponential/linear
+              regressions:
+            </p>
+
+            <div className="gov-card-muted p-3.5 font-mono text-xs text-ink border border-line space-y-1 overflow-x-auto">
+              <div>N_(s, t) = N_(s, 2024) · (1 + r_s)^(t − 2024)</div>
+              <div>
+                Public Energy_t (MWh/day) = Σ_s [ N_(s, t) · KmDay_s · EnergyPerKm_s · PublicShare_s ] / 1,000,000
               </div>
             </div>
-          )}
 
-          {/* Section 5: CGI Formula */}
-          {activeSection === 'cgi_formula' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-rose-400 font-bold text-base">
-                <Scale className="w-5 h-5" />
-                <span>5. Charging Gap Index (CGI) Mathematical Formulation</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                The Charging Gap Index (CGI) produces a standardized score from <strong>0.0 (Adequate Initial Deployment)</strong> to <strong>100.0 (Critical Infrastructure Void)</strong> using four weighted, normalized sub-indicators:
-              </p>
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-emerald-300 space-y-2">
-                <div>CGI(d) = 0.35 &times; Norm(Gap_EV/Charger) + 0.25 &times; Norm(Gap_Spatial) + 0.20 &times; Norm(Gap_PerCapita) + 0.20 &times; Norm(Gap_MoPPolicy)</div>
-              </div>
-              <div className="space-y-2 text-xs text-slate-400">
-                <div><strong>1. EV-to-Charger Ratio Gap (35% Weight):</strong> Ratio of registered EVs to verified public charging points. When public chargers = 0, assigned maximum gap score (100.0).</div>
-                <div><strong>2. Spatial Coverage Gap (25% Weight):</strong> Station density per 1,000 km² of district land area.</div>
-                <div><strong>3. Per-Capita Availability Gap (20% Weight):</strong> Charging points per 100,000 population relative to a planning norm of 5 chargers / 100k citizens.</div>
-                <div><strong>4. MoP 2024 Policy Deficit (20% Weight):</strong> Shortfall from recommended urban cluster baseline capacity.</div>
-              </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="gov-table-head uppercase text-[10px] font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3">Vehicle Segment</th>
+                    <th className="py-2.5 px-3 text-right">Daily Utilization</th>
+                    <th className="py-2.5 px-3 text-right">Specific Consumption</th>
+                    <th className="py-2.5 px-3 text-right">Public Charging Share</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line font-mono tabular-nums">
+                  <tr>
+                    <td className="py-2 px-3 font-sans font-semibold text-ink">2W (Electric Two-Wheeler)</td>
+                    <td className="py-2 px-3 text-right text-ink">30 km/day</td>
+                    <td className="py-2 px-3 text-right text-ink">35 Wh/km</td>
+                    <td className="py-2 px-3 text-right text-gov-blue font-semibold">15%</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2 px-3 font-sans font-semibold text-ink">3W (Electric Three-Wheeler)</td>
+                    <td className="py-2 px-3 text-right text-ink">90 km/day</td>
+                    <td className="py-2 px-3 text-right text-ink">80 Wh/km</td>
+                    <td className="py-2 px-3 text-right text-gov-blue font-semibold">45%</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2 px-3 font-sans font-semibold text-ink">4W (Passenger Car / Fleet)</td>
+                    <td className="py-2 px-3 text-right text-ink">45 km/day</td>
+                    <td className="py-2 px-3 text-right text-ink">160 Wh/km</td>
+                    <td className="py-2 px-3 text-right text-gov-blue font-semibold">30%</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2 px-3 font-sans font-semibold text-ink">BUS / Heavy Commercial EV</td>
+                    <td className="py-2 px-3 text-right text-ink">180 km/day</td>
+                    <td className="py-2 px-3 text-right text-ink">1,200 Wh/km</td>
+                    <td className="py-2 px-3 text-right text-gov-blue font-semibold">85%</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          )}
+          </section>
 
-          {/* Section 6: Policy Benchmarks */}
-          {activeSection === 'policy_benchmarks' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-amber-400 font-bold text-base">
-                <FileCheck className="w-5 h-5" />
-                <span>6. Ministry of Power (MoP) Guidelines (17 Sept 2024)</span>
+          {/* 5. Candidate Siting (MCDA + Greedy MCLP) */}
+          <section id="siting" className="gov-card p-5 space-y-4 scroll-mt-20">
+            <div className="flex items-center justify-between gap-2 flex-wrap border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-gov-blue" />
+                <h3 className="text-base font-bold text-ink">
+                  5. Candidate Site Recommendation (6-Criterion MCDA & Greedy MCLP)
+                </h3>
               </div>
-              <div className="space-y-3 text-xs text-slate-300">
-                <div className="p-3.5 rounded-xl bg-slate-800/40 border border-slate-800 space-y-1">
-                  <div className="font-bold text-white">Clause 11(1)(a) — Urban Siting Density Target:</div>
-                  <div className="text-slate-400">"In urban areas, the target shall be to provide at least one charging station within a 1 km &times; 1 km grid by <strong>FY 2029-30 (FY 2030)</strong>." Evaluated in Pune Urban Region with 4.9% effective compliance.</div>
+              <ProvenanceBadge type="PRELIMINARY" compact />
+            </div>
+
+            <p className="text-xs md:text-sm text-ink-secondary leading-relaxed">
+              Every candidate parcel is scored on a 0–100 composite scale across six auditable
+              engineering criteria, followed by a <strong>Greedy Maximal Covering Location Problem (MCLP)</strong>{' '}
+              heuristic constrained by Haversine service-radius coverage so selected hubs maximize
+              unique spatial coverage without redundant clustering:
+            </p>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+              {[
+                { name: 'EV Demand Potential', w: '25%' },
+                { name: 'Distance from Existing Chargers', w: '20%' },
+                { name: 'Infrastructure Gap Severity (CGI)', w: '15%' },
+                { name: 'Road Hierarchy Accessibility', w: '15%' },
+                { name: 'Electrical Substation Proximity', w: '15%' },
+                { name: 'Site Category & Land Suitability', w: '10%' },
+              ].map((crit) => (
+                <div key={crit.name} className="gov-card-muted p-3 flex items-center justify-between gap-2">
+                  <span className="font-medium text-ink">{crit.name}</span>
+                  <span className="font-mono font-bold text-gov-blue shrink-0">{crit.w}</span>
                 </div>
-                <div className="p-3.5 rounded-xl bg-slate-800/40 border border-slate-800 space-y-1">
-                  <div className="font-bold text-white">Clause 11(1)(b) — Highway Spacing Standard:</div>
-                  <div className="text-slate-400">"On highways and expressways, charging stations should be installed at a distance of every 20 km on both sides." Evaluated on Samruddhi Mahamarg with 27.3% compliance across 33 segments.</div>
-                </div>
-                <div className="p-3.5 rounded-xl bg-slate-800/40 border border-slate-800 space-y-1">
-                  <div className="font-bold text-white">Clause 11(1)(c) &amp; Clause 12(7) — Long-Range &amp; Heavy-Duty Norms:</div>
-                  <div className="text-slate-400">"For long range and/or heavy duty EVs, there shall be at least one fast-charging station every 100 km on each side of highways and expressways." Clause 12(7) mandates that these stations must be equipped with <strong>at least two EV chargers of minimum 240 kW each</strong> with CCS-2 connector guns or higher standard (0% current operational compliance on Samruddhi corridor).</div>
-                </div>
-              </div>
+              ))}
             </div>
-          )}
+          </section>
 
-          {/* Section 7: Forecasting */}
-          {activeSection === 'forecasting_model' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-emerald-400 font-bold text-base">
-                <TrendingUp className="w-5 h-5" />
-                <span>7. Demand Forecasting Formulation &amp; Disclaimers</span>
+          {/* 6. Disclosed Limitations */}
+          <section
+            id="limitations"
+            className="gov-card p-5 border-l-4 border-l-gov-warning space-y-3 scroll-mt-20"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-gov-warning" />
+                <h3 className="text-base font-bold text-ink">
+                  6. Explicit Scientific Disclosures & System Boundaries
+                </h3>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Vehicle stock trajectories are computed as <strong>exploratory parametric planning scenarios</strong> (18%, 28%, 38% CAGR or user-defined sliders), not official statutory government forecasts:
-              </p>
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-cyan-300 space-y-1.5">
-                <div>N(t) = K / [ 1 + e^(-r &times; (t - t_0)) ]</div>
-                <div>E_daily = &Sigma; [ N_i &times; D_i &times; e_i &times; p_i ]</div>
-                <div>C_demand = &lceil; E_daily / (P_rated &times; H_util &times; &eta;) &rceil;</div>
-              </div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Specific energy parameters are calibrated to the <em>NITI Aayog Handbook of Electric Vehicle Charging Infrastructure Implementation</em>: 2W (3.5 kWh/day @ 20% public dependency), 3W (10.0 kWh/day @ 40%), 4W (16.0 kWh/day @ 35%), and Bus (180.0 kWh/day @ 90%).
-              </p>
+              <ProvenanceBadge type="PRELIMINARY" compact />
             </div>
-          )}
 
-          {/* Section 8: Smart Siting MCLP */}
-          {activeSection === 'smart_siting_mclp' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-purple-400 font-bold text-base">
-                <Sparkles className="w-5 h-5" />
-                <span>8. Smart Siting & Maximal Covering Location Problem (MCLP)</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Candidate charging station locations are ranked to maximize unserved EV demand within a maximum service radius (S = 1.0 km in urban wards, S = 20.0 km along highways) subject to electrical grid feasibility constraints:
-              </p>
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-purple-300 space-y-1">
-                <div>Maximize: &Sigma; [ w_i &times; y_i ]</div>
-                <div>Subject to: y_i &le; &Sigma; [ a_ij &times; x_j ] &forall; i &in; Demand Nodes</div>
-                <div>&Sigma; [ x_j ] &le; P_budget (Station installation quota)</div>
-              </div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Every candidate site is audited against proximity to 11kV/33kV distribution substations to prevent recommending electrically infeasible installations.
-              </p>
-            </div>
-          )}
-
-          {/* Section 9: Limitations */}
-          {activeSection === 'limitations' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-amber-400 font-bold text-base">
-                <Info className="w-4 h-4" />
-                <span>9. Engineering Assumptions & Limitations</span>
-              </div>
-              <div className="space-y-2.5 text-xs text-slate-400">
-                <div>&bull; <strong>Private & Home Charging:</strong> Captive residential chargers are excluded from public density metrics.</div>
-                <div>&bull; <strong>Boundary Resolution:</strong> Palghar district is analyzed within the Thane-Palghar contiguous polygon in Census 2011 boundaries.</div>
-                <div>&bull; <strong>Directional Highway Carriageways:</strong> Carriageway side access is preserved as unverified unless physical median crossovers are confirmed.</div>
-                <div>&bull; <strong>Real-Time Socket Telemetry:</strong> Live OCPP socket occupancy is unverified without CPO API keys; stations are rated on nameplate operational standing.</div>
-              </div>
-            </div>
-          )}
-
-          {/* Section 10: Bibliography */}
-          {activeSection === 'bibliography' && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4 shadow-lg">
-              <div className="flex items-center gap-2 text-emerald-400 font-bold text-base">
-                <BookOpen className="w-5 h-5" />
-                <span>10. Official Source Bibliography</span>
-              </div>
-              <div className="space-y-2.5 text-xs text-slate-300">
-                <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800">
-                  <div className="font-bold text-white">Ministry of Power (MoP), Government of India (Sept 2024):</div>
-                  <div className="text-slate-400">"Revised Guidelines and Standards for Charging Infrastructure for Electric Vehicles", No. 12/2/2018-EV (Pt.IV).</div>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800">
-                  <div className="font-bold text-white">Ministry of Road Transport and Highways (MoRTH):</div>
-                  <div className="text-slate-400">VAHAN 4 National Vehicle Register — Maharashtra District-wise EV Registrations (2024).</div>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800">
-                  <div className="font-bold text-white">Bureau of Energy Efficiency (BEE):</div>
-                  <div className="text-slate-400">EV Yatra National Public Charging Station Directory (2024).</div>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800">
-                  <div className="font-bold text-white">Maharashtra State Road Development Corporation (MSRDC):</div>
-                  <div className="text-slate-400">Hindu Hrudaysamrat Balasaheb Thackeray Maharashtra Samruddhi Mahamarg Project Survey & Interchange Register.</div>
-                </div>
-              </div>
-            </div>
-          )}
+            <ul className="space-y-2 text-xs text-ink-secondary list-disc pl-5 leading-relaxed">
+              <li>
+                <strong>Electrical Feeder Capacity Proxy:</strong> Mapped MSEDCL/MSETCL substation
+                locations (766 points; 13 corridor hubs) are real geospatial coordinates, whereas
+                feeder spare MVA headroom is an engineering proxy rather than live SCADA telemetry
+                until formal utility tie-in review.
+              </li>
+              <li>
+                <strong>Demographic Census Vintage:</strong> District population weights rely on
+                the official 2011 Census of India enumeration because updated decennial national census
+                microdata has not yet been published.
+              </li>
+              <li>
+                <strong>Public vs Captive Chargers:</strong> BEE EV Yatra captures publicly accessible
+                charging stations; private captive fleet depots (e.g., PMPML bus yards) and residential
+                wallboxes are excluded from public compliance ratios.
+              </li>
+              <li>
+                <strong>Queueing & Clean-Energy Sizing Assumptions:</strong> M/M/c Erlang-C wait times
+                and solar PV / BESS economics use literature parameters (WACC 8.5%, 25-year PV /
+                10-year BESS life, irradiance 5.5 kWh/m²/day) explicitly classified as Scenario /
+                Preliminary Modelling.
+              </li>
+            </ul>
+          </section>
         </div>
       </div>
     </div>

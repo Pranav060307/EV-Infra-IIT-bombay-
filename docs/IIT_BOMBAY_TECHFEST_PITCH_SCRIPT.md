@@ -121,3 +121,4 @@
 2. **State the mathematical or statutory reason first, then cite the data source.**
 3. **Open the live application to the relevant page to visually prove your answer.**
 4. **Refer directly to the `TECHFEST_JURY_QA_MASTER_GUIDE.md` for exact formulas.**
+

@@ -1,166 +1,179 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Sparkles, 
-  X, 
-  ChevronRight, 
-  ChevronLeft, 
-  Play, 
-  Pause, 
-  RotateCcw, 
-  ExternalLink, 
-  ShieldCheck, 
-  Clock, 
+import {
+  Sparkles,
+  X,
+  ChevronRight,
+  ChevronLeft,
+  Play,
+  Pause,
+  RotateCcw,
+  ExternalLink,
+  Clock,
   CheckCircle2,
-  Award
+  Award,
+  Presentation,
 } from 'lucide-react';
+import { usePresentation } from '../../context/PresentationContext';
 
 export const PITCH_SCENES = [
   {
     step: 1,
-    title: "1. The Macro Crisis: Unplanned EV Proliferation",
-    route: "/",
+    title: '1. Problem Scope: Infrastructure-Demand Asymmetry',
+    route: '/',
     durationSec: 45,
     keyMetrics: [
-      { label: "Statewide EVs", value: "886,752" },
-      { label: "Districts Analyzed", value: "36" },
-      { label: "Daily Public Demand", value: "1,135 MWh" },
-      { label: "Avg Vulnerability", value: "68.4% CGI" }
+      { label: 'Observed EV Fleet', value: '886,752', tag: 'VAHAN 4' },
+      { label: 'Districts Covered', value: '36 / 36', tag: 'Census' },
+      { label: 'Public Chargers', value: '96 (25 Hubs)', tag: 'BEE EV Yatra' },
+      { label: 'Unserved Districts', value: '24 / 36 (66.7%)', tag: 'Calculated' },
     ],
     teleprompter: [
-      "Distinguished Jury, India's EV adoption has surged past 886,000 electric vehicles in Maharashtra alone, yet public charging infrastructure is being deployed ad-hoc without spatial intelligence.",
-      "This leads to two compounding crises: severe charging deserts in suburban industrial clusters, and complete charging blackouts across expressways.",
-      "ChargeAtlas India is not another consumer app like Google Maps; it is an enterprise decision-support platform designed for DisComs, MSRDC, and the Ministry of Power."
-    ]
+      'ChargeAtlas India links MoRTH VAHAN 4 EV census records (886,752 EVs across Maharashtra) against 25 verified BEE EV Yatra public fast-charging facilities (96 charging points).',
+      '24 of 36 Maharashtra districts currently record zero verified public fast-charging points, yielding a statewide gap ratio of 9,237 EVs per public charging point.',
+      'Unlike consumer charger finders, this platform supports state transport authorities, urban municipal planners, and DisComs with policy compliance auditing and spatial siting.'
+    ],
   },
   {
     step: 2,
-    title: "2. Dual-UTM Geodetic Architecture vs. Web Mercator",
-    route: "/methodology",
+    title: '2. Projected Metric GIS: Dual-UTM vs Web Mercator',
+    route: '/methodology',
     durationSec: 40,
     keyMetrics: [
-      { label: "UTM Zones", value: "43N & 44N" },
-      { label: "Distortion Error", value: "< 0.04%" },
-      { label: "Mercator Inflation", value: "14.8% Eliminated" },
-      { label: "Grid Metric Size", value: "1,000m × 1,000m" }
+      { label: 'Projected CRS', value: 'UTM 43N & 44N', tag: 'EPSG:32643/44' },
+      { label: 'Linear Distortion', value: '< 0.04%', tag: 'Verified' },
+      { label: 'Highway Geodesy', value: 'WGS-84 Ellipsoid', tag: 'PyProj Geod' },
+      { label: 'District Polygons', value: '35 Poly / 36 Tab', tag: 'Honest Scope' },
     ],
     teleprompter: [
-      "Standard web mapping relies on Web Mercator (EPSG:3857), which distorts surface areas and buffer distances by up to 14.8% at central Indian latitudes (19°N).",
-      "Using Mercator for statutory 1 km² urban grids or 20 km highway buffers yields scientifically invalid figures.",
-      "We engineered a Dual-UTM geodetic architecture: EPSG:32643 for Western Maharashtra and EPSG:32644 for Eastern Vidarbha, keeping projection distortion below 0.04% (40 cm per km)."
-    ]
+      'Standard Web Mercator (EPSG:3857) introduces area and buffer inflation across central Indian latitudes; ChargeAtlas restricts Mercator strictly to visual tile rendering.',
+      'All statutory 1 km x 1 km urban grids use UTM Zone 43N (EPSG:32643), Eastern Maharashtra uses UTM Zone 44N (EPSG:32644), and trans-zone expressways use WGS-84 ellipsoidal geodesy.',
+      'The platform transparently documents geographic granularity: 35 administrative boundary polygons paired with 36 district tabular VAHAN and Census records.'
+    ],
   },
   {
     step: 3,
-    title: "3. Maharashtra 36-District Composite Gap Index (CGI)",
-    route: "/maharashtra",
+    title: '3. 36-District Composite Charging Gap Index (CGI)',
+    route: '/maharashtra',
     durationSec: 50,
     keyMetrics: [
-      { label: "Top Vulnerability", value: "Buldhana (0.89)" },
-      { label: "Mature Cluster", value: "Pune (0.34)" },
-      { label: "Model Baseline", value: "MoRTH VAHAN 4" },
-      { label: "AHP Consistency", value: "CR < 0.10" }
+      { label: 'State Avg CGI', value: '98.2 / 100', tag: 'Modelled Index' },
+      { label: 'Pune District CGI', value: '90.4 / 100', tag: 'Top Demand Hub' },
+      { label: 'Zero-Hub Districts', value: '100.0 / 100', tag: '24 Districts' },
+      { label: 'Interactive Weights', value: '4 Tunable Criteria', tag: 'Live Sliders' },
     ],
     teleprompter: [
-      "Moving beyond simple EV-to-charger ratios, our Composite Gap Index (CGI) integrates vehicle volume, spatial land density, population accessibility, and statutory policy deficits into a normalized 0–1 score.",
-      "Notice the stark regional disparity: while Pune and Mumbai Suburban exhibit low deficits (CGI < 0.40), agricultural and freight transit districts in Marathwada and Vidarbha exceed 0.85.",
-      "Decision-makers can adjust AHP weighting sliders in real time to simulate alternative policy priorities."
-    ]
+      'Our Charging Gap Index (0–100 priority scale) combines EV-to-charger congestion (35%), spatial area density (25%), per-capita availability (20%), and MoP policy shortfall (20%).',
+      'Planners can dynamically vary criteria weights to stress-test regional priorities between metro congestion zones like Pune (271,790 EVs; CGI 90.4) and unserved interior districts (CGI 100.0).',
+      'Multilevel accessibility buffers (1–20 km) quantify real spatial reach across the 307,660.6 km² state extent.'
+    ],
   },
   {
     step: 4,
-    title: "4. Pune 1km² Micro-Grid & MoP Clause 11(1)(a) Compliance",
-    route: "/pune-grid",
+    title: '4. Pune 1 km² Urban Grid & MoP Clause 11(1)(a)',
+    route: '/pune-grid',
     durationSec: 50,
     keyMetrics: [
-      { label: "Micro-Cells", value: "607 Cells" },
-      { label: "Urban Footprint", value: "516.18 km²" },
-      { label: "Direct Coverage", value: "1.65% (10 Cells)" },
-      { label: "Charging Deserts", value: "293 Cells (>5km)" }
+      { label: 'Micro-Grid Cells', value: '607 Cells', tag: '1 km × 1 km' },
+      { label: 'Study Area', value: '516.18 km²', tag: 'PMC + PCMC' },
+      { label: 'Direct + <1 km', value: '4.94% (30 Cells)', tag: 'Calculated' },
+      { label: '>5 km Deserts', value: '48.3% (293 Cells)', tag: '1.32x Circuity' },
     ],
     teleprompter: [
-      "Under Clause 11(1)(a) of the Ministry of Power September 2024 Guidelines, urban agglomerations require at least one public charging station in every 1 km × 1 km grid by 2030.",
-      "We generated 607 metric 1 km² cells across Pune and Pimpri-Chinchwad. Currently, only 10 cells contain a direct station, and only 20 cells fall within a 1 km buffer.",
-      "Over 48% of the urban area represents severe charging deserts where drivers must travel over 5 km on congested urban arteries."
-    ]
+      'Under Ministry of Power September 2024 Guidelines Clause 11(1)(a), urban centers require at least one charging station per 1 km × 1 km grid by FY 2029–30.',
+      'Across 607 UTM 43N micro-cells in Pune and Pimpri-Chinchwad, only 10 cells (1.65%) contain a station directly and 30 cells (4.94%) fall within 1 km Euclidean service radius.',
+      'Applying a 1.32x urban road circuity model reveals 293 cells (48.3%) over 5 km road distance away, representing priority infill zones.'
+    ],
   },
   {
     step: 5,
-    title: "5. Samruddhi 701km Corridor & Highway EV Simulator",
-    route: "/route-planner",
+    title: '5. Samruddhi 701 km Corridor & Physics Trip Simulator',
+    route: '/samruddhi-corridor',
     durationSec: 55,
     keyMetrics: [
-      { label: "Corridor Length", value: "701 km (644km Op.)" },
-      { label: "Mainline Chargers", value: "0 Direct Plazas" },
-      { label: "Detour Toll Penalty", value: "+18 min / Exit" },
-      { label: "Elevation Delta", value: "18m to 652m" }
+      { label: 'Geodetic Alignment', value: '644.3 km (701 Stat.)', tag: 'MSRDC' },
+      { label: '20 km Spacing Reach', value: '27.3% (9 / 33 Segs)', tag: 'Clause 11(1)(b)' },
+      { label: '240 kW Heavy Duty', value: '0% (0 / 7 Blocks)', tag: 'Clause 11(1)(c)' },
+      { label: 'Carriageway Access', value: 'Unverified Direction', tag: 'Audit Disclosure' },
     ],
     teleprompter: [
-      "Along the 701 km Samruddhi Mahamarg, we uncovered a critical reality: zero operational DC fast chargers exist directly on the expressway carriageway.",
-      "Drivers must exit toll plazas, paying an 18-minute toll delay penalty per charging stop.",
-      "Our physics-based trip simulator models real vehicles (Nexon EV, MG ZS EV, e-Buses) across Western Ghats elevation ascents and summer heat derating to schedule exact interchange stops."
-    ]
+      'Along Samruddhi Mahamarg (17 interchanges, 644.3 km geodetic trace / 701 km statutory corridor), 10 verified stations lie within a 20 km buffer (8 wayside), satisfying 9 of 33 segments.',
+      'Critically, zero heavy-duty >=240 kW hubs exist across all seven 100 km expressway blocks, and directional carriageway access cannot be verified from public BEE metadata.',
+      'Our Route Simulator models Ghats elevation gain, thermal HVAC load, and interchange detour minutes across real Indian EV models.'
+    ],
   },
   {
     step: 6,
-    title: "6. Optimal Siting (MCLP), Clean Solar & Cryptographic Trust",
-    route: "/site-recommendations",
+    title: '6. Demand Sizing, Greedy MCLP Siting & Data Register',
+    route: '/site-recommendations',
     durationSec: 50,
     keyMetrics: [
-      { label: "Optimized Sites", value: "23 Parcels" },
-      { label: "MCLP Optimality", value: "0.00% Gap (Exact)" },
-      { label: "Solar LCOE", value: "₹3.45 / kWh" },
-      { label: "Data Integrity", value: "SHA-256 Verified" }
+      { label: '2027 Base Forecast', value: '1.85M EVs / 2.86 GWh', tag: 'Modelled' },
+      { label: 'Candidate Parcels', value: '23 Sites (6 Crit.)', tag: 'MCDA + MCLP' },
+      { label: '+10 Hub Package', value: '62.3% Demand Cov.', tag: '₹5.2 Cr Scenario' },
+      { label: 'DisCom Grid Check', value: 'Preliminary Only', tag: 'MSEDCL Review' },
     ],
     teleprompter: [
-      "To resolve these deficits, our Integer Linear Programming engine solves the Maximal Covering Location Problem (MCLP) with a provable 0.00% integrality gap, selecting 23 optimal parcels connected to 33kV substations.",
-      "We couple these with on-site Solar PV canopies and BESS storage, producing clean charging at ₹3.45/kWh vs. ₹9.50/kWh commercial DisCom power.",
-      "Every single number in ChargeAtlas India is anchored to official government registries with cryptographic SHA-256 checksums."
-    ]
-  }
+      'Transparent CAGR and OLS regression models project 1.85M EVs and ~2,861 MWh/day public charging demand by 2027 under the Base 28% growth scenario.',
+      'MCDA ranks 23 siting parcels across demand, spacing, gap severity, road access, electrical proximity, and land suitability; a greedy spatial MCLP solver allocates +5/+10/+20 hub scenarios.',
+      'Substation proximity indicators are strictly flagged as Preliminary Suitability pending official MSEDCL/MSETCL feeder headroom sanctions.'
+    ],
+  },
 ];
 
 export const JuryPitchModal = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
+  const { startPresentation, goToStep } = usePresentation();
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
-  const [secondsRemaining, setSecondsRemaining] = useState(300); // 5-minute competition timer
+  const [secondsRemaining, setSecondsRemaining] = useState(300);
   const [isTimerRunning, setIsTimerRunning] = useState(true);
 
   const currentScene = PITCH_SCENES[currentStepIndex];
 
-  // Timer countdown
   useEffect(() => {
     let interval = null;
     if (isOpen && isTimerRunning && secondsRemaining > 0) {
       interval = setInterval(() => {
-        setSecondsRemaining(prev => prev - 1);
+        setSecondsRemaining((prev) => prev - 1);
       }, 1000);
     }
     return () => clearInterval(interval);
   }, [isOpen, isTimerRunning, secondsRemaining]);
 
+  const handleNext = useCallback(() => {
+    setCurrentStepIndex((prev) => {
+      if (prev < PITCH_SCENES.length - 1) {
+        const nextIdx = prev + 1;
+        navigate(PITCH_SCENES[nextIdx].route);
+        return nextIdx;
+      }
+      return prev;
+    });
+  }, [navigate]);
+
+  const handlePrev = useCallback(() => {
+    setCurrentStepIndex((prev) => {
+      if (prev > 0) {
+        const prevIdx = prev - 1;
+        navigate(PITCH_SCENES[prevIdx].route);
+        return prevIdx;
+      }
+      return prev;
+    });
+  }, [navigate]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'ArrowRight') handleNext();
+      else if (e.key === 'ArrowLeft') handlePrev();
+      else if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleNext, handlePrev, onClose]);
+
   if (!isOpen) return null;
-
-  const handleNext = () => {
-    if (currentStepIndex < PITCH_SCENES.length - 1) {
-      const nextIdx = currentStepIndex + 1;
-      setCurrentStepIndex(nextIdx);
-      navigate(PITCH_SCENES[nextIdx].route);
-    }
-  };
-
-  const handlePrev = () => {
-    if (currentStepIndex > 0) {
-      const prevIdx = currentStepIndex - 1;
-      setCurrentStepIndex(prevIdx);
-      navigate(PITCH_SCENES[prevIdx].route);
-    }
-  };
-
-  const handleJumpToScene = (idx) => {
-    setCurrentStepIndex(idx);
-    navigate(PITCH_SCENES[idx].route);
-  };
 
   const formatTime = (totalSec) => {
     const mins = Math.floor(totalSec / 60);
@@ -169,72 +182,79 @@ export const JuryPitchModal = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
-      <div className="bg-navy-900 border border-navy-700 rounded-2xl shadow-2xl max-w-4xl w-full flex flex-col max-h-[92vh] overflow-hidden text-slate-100">
-        
-        {/* Top Header: Title, Competition Timer & Close */}
-        <div className="px-5 py-3.5 bg-navy-950 border-b border-navy-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-navy-950 shadow-md">
-              <Award className="w-4 h-4" />
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-[#0B1624]/75 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="IIT Bombay Jury Presentation Guide"
+    >
+      <div className="bg-surface border border-line rounded-lg shadow-panel max-w-4xl w-full flex flex-col max-h-[92vh] overflow-hidden text-ink">
+        {/* Top Header */}
+        <div className="px-5 py-3.5 bg-gov-navy text-white border-b border-gov-navy-sec flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded bg-gov-saffron/20 border border-gov-saffron/40 flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4 text-gov-saffron" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs md:text-sm font-bold text-white tracking-wide font-mono uppercase">
-                  Techfest Live Jury Presentation Companion
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs md:text-sm font-bold tracking-wide font-mono uppercase truncate">
+                  Jury Presentation Guide &amp; Talking Points
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  Scene {currentStepIndex + 1} of {PITCH_SCENES.length}
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold font-mono bg-gov-blue text-white">
+                  Scene {currentStepIndex + 1} / {PITCH_SCENES.length}
                 </span>
               </div>
-              <div className="text-[11px] text-muted-grey">Team SuperNova &bull; Sanjivani University</div>
+              <div className="text-[11px] text-[#9FB3C8]">
+                Team SuperNova &bull; Sanjivani University &bull; Techfest 2026–27
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Live Competition Pitch Clock */}
-            <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-navy-900 border border-navy-700 font-mono text-xs">
-              <Clock className={`w-3.5 h-3.5 ${secondsRemaining < 60 ? 'text-rose-400 animate-pulse' : 'text-accent-teal'}`} />
-              <span className={`font-bold ${secondsRemaining < 60 ? 'text-rose-400' : 'text-white'}`}>
-                {formatTime(secondsRemaining)}
-              </span>
-              <button 
-                onClick={() => setIsTimerRunning(!isTimerRunning)} 
-                className="text-muted-grey hover:text-white"
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-gov-navy-sec border border-[#2D5580] font-mono text-xs">
+              <Clock className={`w-3.5 h-3.5 ${secondsRemaining < 45 ? 'text-gov-saffron' : 'text-[#7EC2EB]'}`} />
+              <span className="font-bold text-white">{formatTime(secondsRemaining)}</span>
+              <button
+                onClick={() => setIsTimerRunning(!isTimerRunning)}
+                className="text-[#9FB3C8] hover:text-white ml-1"
                 title={isTimerRunning ? 'Pause timer' : 'Resume timer'}
+                aria-label={isTimerRunning ? 'Pause timer' : 'Resume timer'}
               >
                 {isTimerRunning ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
               </button>
-              <button 
-                onClick={() => setSecondsRemaining(300)} 
-                className="text-muted-grey hover:text-white"
+              <button
+                onClick={() => setSecondsRemaining(300)}
+                className="text-[#9FB3C8] hover:text-white"
                 title="Reset to 5:00"
+                aria-label="Reset timer"
               >
                 <RotateCcw className="w-3 h-3" />
               </button>
             </div>
 
-            <button 
+            <button
               onClick={onClose}
-              className="p-1.5 rounded-lg border border-navy-700 text-muted-grey hover:text-white hover:bg-navy-800 transition-colors"
+              className="p-1.5 rounded border border-[#2D5580] text-[#DCE6F2] hover:text-white hover:bg-gov-navy-sec"
+              aria-label="Close briefing guide"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Step Indicator Progress Bar */}
-        <div className="grid grid-cols-6 border-b border-navy-800 bg-navy-950/40 text-center text-[10px] font-mono shrink-0">
+        {/* Stepper Bar */}
+        <div className="grid grid-cols-3 sm:grid-cols-6 border-b border-line bg-surface-muted text-center text-[10px] font-mono shrink-0">
           {PITCH_SCENES.map((scene, idx) => (
             <button
               key={idx}
-              onClick={() => handleJumpToScene(idx)}
-              className={`py-2 px-1 border-r border-navy-800 last:border-r-0 truncate transition-colors ${
-                currentStepIndex === idx 
-                  ? 'bg-accent-teal/15 text-accent-teal font-bold border-b-2 border-b-accent-teal'
-                  : currentStepIndex > idx
-                  ? 'text-slate-400 hover:text-white'
-                  : 'text-muted-grey hover:text-slate-300'
+              onClick={() => {
+                setCurrentStepIndex(idx);
+                navigate(scene.route);
+              }}
+              className={`py-2 px-1.5 border-r border-b sm:border-b-0 border-line last:border-r-0 truncate transition-colors ${
+                currentStepIndex === idx
+                  ? 'bg-gov-blue text-white font-bold'
+                  : 'text-ink-secondary hover:bg-surface-elevated hover:text-ink'
               }`}
             >
               {idx + 1}. {scene.title.split(':')[0].replace(/^\d+\.\s*/, '')}
@@ -242,87 +262,98 @@ export const JuryPitchModal = ({ isOpen, onClose }) => {
           ))}
         </div>
 
-        {/* Modal Body: Active Scene Presentation Content */}
+        {/* Scene Content */}
         <div className="p-5 overflow-y-auto space-y-4 flex-1">
-          {/* Scene Title Banner */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h2 className="text-base md:text-lg font-bold text-white flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-accent-teal" />
+            <h3 className="text-base md:text-lg font-bold text-ink flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-gov-saffron shrink-0" />
               <span>{currentScene.title}</span>
-            </h2>
+            </h3>
 
-            <button
-              onClick={() => {
-                navigate(currentScene.route);
-                onClose();
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-accent-teal/15 hover:bg-accent-teal/25 text-accent-teal text-xs font-semibold border border-accent-teal/30 transition-colors self-start sm:self-auto"
-            >
-              <span>View Full Module ({currentScene.route})</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => {
+                  onClose();
+                  startPresentation();
+                  goToStep(currentStepIndex, true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-gov-saffron/15 hover:bg-gov-saffron/25 text-[#9E6614] dark:text-gov-saffron border border-gov-saffron/40 text-xs font-semibold transition-colors"
+              >
+                <Presentation className="w-3.5 h-3.5" />
+                <span>Dock Synchronized Bar</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigate(currentScene.route);
+                  onClose();
+                }}
+                className="gov-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+              >
+                <span>Open Route</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
-          {/* Key Numerical Metrics Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {currentScene.keyMetrics.map((km, kIdx) => (
-              <div key={kIdx} className="p-2.5 rounded-xl bg-navy-950 border border-navy-800 space-y-0.5">
-                <span className="text-[10px] text-muted-grey uppercase tracking-wider font-mono block">
-                  {km.label}
-                </span>
-                <span className="text-base font-bold text-white font-mono block">
+              <div key={kIdx} className="gov-card-muted p-3 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-ink-secondary uppercase tracking-wider font-mono truncate">
+                    {km.label}
+                  </span>
+                </div>
+                <span className="text-sm md:text-base font-bold text-ink font-mono block tabular-nums">
                   {km.value}
+                </span>
+                <span className="text-[9px] font-mono text-gov-blue dark:text-[#7EC2EB]">
+                  {km.tag}
                 </span>
               </div>
             ))}
           </div>
 
-          {/* Speaker Teleprompter Card */}
-          <div className="p-4 rounded-xl bg-navy-950/80 border border-navy-800 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-300 font-mono uppercase tracking-wider border-b border-navy-800 pb-1.5">
-              <span className="flex items-center gap-1.5 text-accent-teal">
+          <div className="gov-card p-4 space-y-3">
+            <div className="flex items-center justify-between text-xs font-bold text-ink font-mono uppercase tracking-wider border-b border-line pb-2">
+              <span className="flex items-center gap-1.5 text-gov-blue dark:text-[#7EC2EB]">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Speaker Talking Points (Read Aloud to Jury)
+                Presenter Notes &amp; Evidence Defense
               </span>
-              <span className="text-[10px] text-muted-grey">Target: ~{currentScene.durationSec}s</span>
+              <span className="text-[10px] text-ink-muted">Target pacing: ~{currentScene.durationSec}s</span>
             </div>
 
-            <div className="space-y-2 text-xs md:text-sm text-slate-200 leading-relaxed font-sans">
+            <div className="space-y-2.5 text-xs md:text-sm text-ink-secondary leading-relaxed">
               {currentScene.teleprompter.map((point, pIdx) => (
                 <div key={pIdx} className="flex items-start gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-navy-800 border border-navy-700 flex items-center justify-center text-[10px] font-bold text-accent-teal shrink-0 mt-0.5 font-mono">
+                  <span className="w-5 h-5 rounded-full bg-surface-elevated border border-line flex items-center justify-center text-[10px] font-bold text-gov-blue shrink-0 mt-0.5 font-mono">
                     {pIdx + 1}
                   </span>
-                  <p className="flex-1">{point}</p>
+                  <p className="flex-1 text-ink">{point}</p>
                 </div>
               ))}
             </div>
           </div>
         </div>
 
-        {/* Bottom Navigation Bar */}
-        <div className="px-5 py-3 bg-navy-950 border-t border-navy-800 flex items-center justify-between gap-3 shrink-0">
+        {/* Footer Controls */}
+        <div className="px-5 py-3 bg-surface-muted border-t border-line flex items-center justify-between gap-3 shrink-0">
           <button
             onClick={handlePrev}
             disabled={currentStepIndex === 0}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-              currentStepIndex === 0 
-                ? 'opacity-40 cursor-not-allowed text-muted-grey' 
-                : 'bg-navy-800 hover:bg-navy-700 text-slate-200'
-            }`}
+            className="gov-btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-40"
           >
             <ChevronLeft className="w-4 h-4" />
-            <span>Previous Scene</span>
+            <span>Previous</span>
           </button>
 
-          <div className="text-xs text-muted-grey font-mono hidden sm:block">
-            Keyboard: Use Arrow Keys &bull; Press ESC to close
+          <div className="text-[11px] text-ink-muted font-mono hidden sm:block">
+            Arrow Keys: Navigate &bull; Esc: Close
           </div>
 
           {currentStepIndex < PITCH_SCENES.length - 1 ? (
             <button
               onClick={handleNext}
-              className="px-4 py-1.5 rounded-lg bg-accent-teal hover:bg-accent-teal/90 text-navy-950 text-xs font-bold flex items-center gap-1.5 shadow-md transition-colors"
+              className="gov-btn-primary px-4 py-1.5 text-xs inline-flex items-center gap-1.5"
             >
               <span>Next Scene</span>
               <ChevronRight className="w-4 h-4" />
@@ -330,10 +361,10 @@ export const JuryPitchModal = ({ isOpen, onClose }) => {
           ) : (
             <button
               onClick={onClose}
-              className="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-navy-950 text-xs font-bold flex items-center gap-1.5 shadow-md transition-colors"
+              className="px-4 py-1.5 rounded bg-gov-green hover:bg-[#0F6E59] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Conclude Presentation</span>
+              <span>Done</span>
             </button>
           )}
         </div>
@@ -343,4 +374,3 @@ export const JuryPitchModal = ({ isOpen, onClose }) => {
 };
 
 export default JuryPitchModal;
-

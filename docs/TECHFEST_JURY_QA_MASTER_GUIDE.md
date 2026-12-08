@@ -115,3 +115,4 @@
 > 5. **Cryptographic SHA-256 integrity checksums** that can be independently recomputed against the raw GeoJSON files on disk.
 >
 > We enforce a strict 4-tier data taxonomy: Observed, Calculated, Modelled, and Scenario. Not a single charging station or coordinate is synthetic."
+

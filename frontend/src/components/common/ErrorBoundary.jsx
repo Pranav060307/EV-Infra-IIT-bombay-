@@ -12,7 +12,7 @@ export class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error("ChargeAtlas ErrorBoundary caught an unhandled exception:", error, errorInfo);
+    console.error('ChargeAtlas ErrorBoundary caught an unhandled exception:', error, errorInfo);
     this.setState({ errorInfo });
   }
 
@@ -27,39 +27,42 @@ export class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-6 shadow-2xl">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
-              <AlertTriangle className="w-8 h-8 text-rose-400" />
-            </div>
-
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold text-white tracking-tight">Geospatial Interface Exception</h2>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                An unexpected rendering error occurred in this module. The application state has been safely isolated to prevent data loss.
-              </p>
+        <div className="min-h-[70vh] bg-canvas text-ink flex items-center justify-center p-6">
+          <div className="max-w-lg w-full gov-card p-6 md:p-8 border-t-4 border-t-gov-danger space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-lg bg-gov-danger/10 border border-gov-danger/30 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6 text-gov-danger" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-lg font-bold text-ink tracking-tight">
+                  Module Rendering Exception
+                </h2>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  An unexpected interface error occurred inside this analytical view. The application state has been safely isolated so you can recover cleanly.
+                </p>
+              </div>
             </div>
 
             {this.state.error && (
-              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800 text-left overflow-x-auto text-[11px] font-mono text-rose-300">
+              <div className="p-3 bg-surface-muted rounded border border-line overflow-x-auto text-[11px] font-mono text-gov-danger">
                 {this.state.error.toString()}
               </div>
             )}
 
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <button
-                onClick={this.handleReload}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-colors"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Reload View</span>
-              </button>
+            <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 onClick={this.handleGoHome}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs transition-colors"
+                className="gov-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
               >
                 <Home className="w-3.5 h-3.5" />
                 <span>Return to Overview</span>
+              </button>
+              <button
+                onClick={this.handleReload}
+                className="gov-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Reload Module</span>
               </button>
             </div>
           </div>
@@ -72,4 +75,3 @@ export class ErrorBoundary extends React.Component {
 }
 
 export default ErrorBoundary;
-

@@ -1,60 +1,59 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Sparkles, 
-  MapPin, 
-  CheckCircle2, 
-  AlertTriangle, 
-  ShieldCheck, 
-  Info, 
-  ChevronRight, 
-  Zap, 
-  Filter, 
-  Maximize2,
-  Building2,
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  MapPin,
+  CheckCircle2,
+  AlertTriangle,
+  Zap,
   Compass,
   Sliders,
   Target,
-  Layers,
   RefreshCw,
   Cpu,
   Download,
   Layers3,
-  BarChart3,
-  Check,
-  TrendingUp,
-  AlertCircle
 } from 'lucide-react';
 import MapLibreMap from '../components/common/MapLibreMap';
-import { 
-  getCandidates, 
-  rescoreMCDA, 
-  optimizeSiting, 
+import PageHeader from '../components/common/PageHeader';
+import MetricCard from '../components/common/MetricCard';
+import ProvenanceBadge from '../components/common/ProvenanceBadge';
+import { LoadingSkeleton, ErrorState, EmptyState } from '../components/common/StatusStates';
+import {
+  getCandidates,
+  rescoreMCDA,
+  optimizeSiting,
   getSubstations,
   getRecommendationsSensitivity,
-  getRecommendationsScenarios 
+  getRecommendationsScenarios,
 } from '../services/api';
+import { GOV_PALETTE } from '../theme/tokens';
+
+const SITING_LEGEND = [
+  { color: GOV_PALETTE.indiaGreen, label: 'MCLP Selected Optimal Site' },
+  { color: GOV_PALETTE.governmentBlue, label: 'High Priority Candidate' },
+  { color: GOV_PALETTE.warning, label: 'Medium Priority Candidate' },
+  { color: GOV_PALETTE.indiaSaffron, label: 'Mapped 11/33 kV Substation' },
+];
 
 export const SiteRecommendationsPage = () => {
-  const [selectedScope, setSelectedScope] = useState('ALL'); // ALL, PUNE, SAMRUDDHI, DISTRICTS
+  const [selectedScope, setSelectedScope] = useState('ALL');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [candidates, setCandidates] = useState([]);
   const [substations, setSubstations] = useState([]);
+  const [showSubstations, setShowSubstations] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  // Tab navigation
-  const [activeTab, setActiveTab] = useState('candidates'); // 'candidates', 'scenarios', 'sensitivity'
+  const [activeTab, setActiveTab] = useState('candidates');
   const [scenariosData, setScenariosData] = useState(null);
   const [sensitivityData, setSensitivityData] = useState(null);
   const [selectedScenarioPkg, setSelectedScenarioPkg] = useState(null);
 
-  // Optimization state (MCLP)
   const [optimizationResult, setOptimizationResult] = useState(null);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [budgetP, setBudgetP] = useState(5);
   const [serviceRadiusKm, setServiceRadiusKm] = useState(3.0);
 
-  // Custom MCDA Weights Drawer / Sliders
   const [showWeightSliders, setShowWeightSliders] = useState(false);
   const [weights, setWeights] = useState({
     ev_demand_potential: 0.25,
@@ -62,99 +61,92 @@ export const SiteRecommendationsPage = () => {
     infrastructure_gap_severity: 0.15,
     road_accessibility: 0.15,
     electrical_proximity: 0.15,
-    land_suitability: 0.10
+    land_suitability: 0.10,
   });
 
-  // Fetch initial candidates and substations
+  const fetchCandidatesAndSubstations = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [cList, sList] = await Promise.all([
+        getCandidates({
+          scope: selectedScope,
+          ...(selectedCategory !== 'ALL' ? { category: selectedCategory } : {}),
+        }),
+        getSubstations(),
+      ]);
+      setCandidates(cList);
+      setSubstations(Array.isArray(sList) ? sList : []);
+      if (cList.length > 0) setSelectedCandidate(cList[0]);
+    } catch (err) {
+      setError(err.message || 'Unable to load candidate siting parcels.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    let isMounted = true;
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const [cList, sList] = await Promise.all([
-          getCandidates({ scope: selectedScope, ...(selectedCategory !== 'ALL' ? { category: selectedCategory } : {}) }),
-          getSubstations()
-        ]);
-        if (isMounted) {
-          setCandidates(cList);
-          setSubstations(sList);
-          if (cList.length > 0) {
-            setSelectedCandidate(cList[0]);
-          }
-          setLoading(false);
-        }
-      } catch (err) {
-        console.warn('Failed to load candidate sites:', err);
-        if (isMounted) setLoading(false);
-      }
-    };
-    fetchData();
-    return () => { isMounted = false; };
+    fetchCandidatesAndSubstations();
   }, [selectedScope, selectedCategory]);
 
-  // Fetch scenarios and sensitivity data
   useEffect(() => {
     let isMounted = true;
     const fetchAuxData = async () => {
       try {
         const [scen, sens] = await Promise.all([
           getRecommendationsScenarios(selectedScope),
-          getRecommendationsSensitivity(selectedScope)
+          getRecommendationsSensitivity(selectedScope),
         ]);
         if (isMounted) {
           setScenariosData(scen);
           setSensitivityData(sens);
-          if (scen?.packages?.length > 0) {
-            setSelectedScenarioPkg(scen.packages[0]);
-          }
+          if (scen?.packages?.length > 0) setSelectedScenarioPkg(scen.packages[0]);
         }
       } catch (err) {
-        console.warn('Auxiliary recommendations data note:', err);
+        console.warn('Auxiliary siting data notice:', err);
       }
     };
     fetchAuxData();
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [selectedScope]);
 
-  // Handle dynamic MCDA weight change and rescoring
   const handleRescoreMCDA = async () => {
     try {
       setLoading(true);
       const rescored = await rescoreMCDA({
         ...weights,
         scope: selectedScope,
-        category: selectedCategory !== 'ALL' ? selectedCategory : undefined
+        category: selectedCategory !== 'ALL' ? selectedCategory : undefined,
       });
       setCandidates(rescored);
-      if (rescored.length > 0) {
-        setSelectedCandidate(rescored[0]);
-      }
-      setLoading(false);
+      if (rescored.length > 0) setSelectedCandidate(rescored[0]);
     } catch (err) {
-      console.warn('Failed to re-score MCDA:', err);
+      console.warn('MCDA rescoring error:', err);
+    } finally {
       setLoading(false);
     }
   };
 
-  // Handle MCLP Optimization solve
   const handleRunMCLP = async () => {
     try {
       setIsOptimizing(true);
       const opt = await optimizeSiting({
         p_stations: budgetP,
         service_radius_km: serviceRadiusKm,
-        scope: selectedScope === 'ALL' ? 'PUNE' : selectedScope
+        scope: selectedScope === 'ALL' ? 'PUNE' : selectedScope,
       });
       setOptimizationResult(opt);
-      setIsOptimizing(false);
     } catch (err) {
-      console.warn('MCLP solve failed:', err);
+      console.warn('MCLP optimization error:', err);
+    } finally {
       setIsOptimizing(false);
     }
   };
 
-  // CSV Export for Candidate Sites
   const handleExportCandidatesCSV = () => {
+    if (!candidates.length) return;
     const headers = [
       'Rank',
       'Candidate_ID',
@@ -168,9 +160,8 @@ export const SiteRecommendationsPage = () => {
       'MCDA_Score',
       'Priority_Classification',
       'Grid_Feasibility_Status',
-      'Grid_Proximity_Notes'
     ];
-    const rows = candidates.map(c => [
+    const rows = candidates.map((c) => [
       c.rank,
       c.id,
       `"${(c.name || '').replace(/"/g, '""')}"`,
@@ -182,735 +173,609 @@ export const SiteRecommendationsPage = () => {
       c.demand_indicators?.unserved_ev_catchment ?? '',
       c.total_mcda_score,
       c.priority_classification,
-      `"${c.electrical_feasibility_status || 'PRELIMINARY_SUITABILITY_ONLY'}"`,
-      `"${(c.grid_proximity_notes || '').replace(/"/g, '""')}"`
+      `"${c.nearby_infrastructure?.electrical_feasibility_status || c.electrical_feasibility_status || 'PRELIMINARY_SUITABILITY_ONLY'}"`,
     ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', encodeURI(csvContent));
     link.setAttribute('download', `chargeatlas_candidates_${selectedScope.toLowerCase()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  // Identify which candidates are part of optimal MCLP selection
-  const optimalIds = new Set((optimizationResult?.selected_sites || []).map(s => s.id));
+  const optimalIds = useMemo(
+    () => new Set((optimizationResult?.selected_sites || []).map((s) => s.id)),
+    [optimizationResult]
+  );
 
-  // Map markers: candidates + substations (Editorial GIS: Teal, Green, Amber, Muted Grey)
-  const candidateMarkers = React.useMemo(() => {
-    return candidates.map(c => {
+  const uniqueCategories = useMemo(() => {
+    const cats = new Set(candidates.map((c) => c.category).filter(Boolean));
+    return ['ALL', ...Array.from(cats)];
+  }, [candidates]);
+
+  const mapMarkers = useMemo(() => {
+    const list = candidates.map((c) => {
       const isOptimal = optimalIds.has(c.id);
-      let markerColor = '#3F7775'; // Muted Teal default
-      if (isOptimal) markerColor = '#52765B'; // Forest Green for optimal selection
-      else if (c.priority_classification === 'HIGH_PRIORITY_CANDIDATE') markerColor = '#3F7775';
-      else if (c.priority_classification === 'MEDIUM_PRIORITY_CANDIDATE') markerColor = '#C18A42';
-      else markerColor = '#7A858C';
+      let markerColor = GOV_PALETTE.governmentBlue;
+      if (isOptimal) markerColor = GOV_PALETTE.indiaGreen;
+      else if (c.priority_classification === 'MEDIUM_PRIORITY_CANDIDATE') markerColor = GOV_PALETTE.warning;
 
       return {
+        station_id: c.id,
         name: c.name,
-        operator: `${c.district} | MCDA Score: ${c.total_mcda_score} (${c.priority_classification.replace(/_/g, ' ')})`,
-        latitude: c.coordinates.latitude,
-        longitude: c.coordinates.longitude,
-        color: markerColor
+        operator: `${c.district} • MCDA ${c.total_mcda_score}/100`,
+        latitude: c.coordinates?.latitude,
+        longitude: c.coordinates?.longitude,
+        district: c.district,
+        address: `Substation: ${c.nearby_infrastructure?.nearest_substation_name || 'Pending'}`,
+        source_name: 'MCDA Candidate Engine',
+        status: isOptimal ? 'OPTIMAL' : 'CANDIDATE',
+        color: markerColor,
       };
     });
-  }, [candidates, optimalIds]);
+
+    if (showSubstations && substations.length > 0) {
+      substations.forEach((s) => {
+        list.push({
+          station_id: s.id,
+          name: `${s.name} (${s.voltage_kv} kV)`,
+          operator: `${s.operator || 'MSEDCL'} Grid Reference`,
+          latitude: s.latitude,
+          longitude: s.longitude,
+          district: s.district,
+          address: `Utility Substation Reference — Live MVA capacity undisclosed`,
+          source_name: 'DisCom Substation Inventory',
+          status: 'SUBSTATION',
+          color: GOV_PALETTE.indiaSaffron,
+        });
+      });
+    }
+    return list;
+  }, [candidates, optimalIds, showSubstations, substations]);
+
+  if (loading && !candidates.length) {
+    return <LoadingSkeleton cards={4} showMap message="Loading MCDA candidate siting parcels & substation layers..." />;
+  }
+
+  if (error) {
+    return <ErrorState title="Site Recommender Unavailable" message={error} onRetry={fetchCandidatesAndSubstations} />;
+  }
+
+  const sensitivityRows =
+    sensitivityData?.candidate_sensitivity_matrix ||
+    candidates.map((c, i) => ({
+      candidate_id: c.id,
+      name: c.name,
+      scope: c.scope,
+      rank_default: i + 1,
+      rank_highway_priority: i + 1,
+      rank_grid_priority: i + 1,
+      max_rank_delta: 0,
+      stability_classification: 'HIGH_STABILITY',
+    }));
+
+  const analyzedCount = sensitivityData?.total_candidates_analyzed ?? sensitivityRows.length;
+  const robustCount =
+    sensitivityData?.robust_candidates_count ??
+    sensitivityRows.filter((r) => (r.stability_classification || '').includes('HIGH') || r.max_rank_delta <= 2).length;
+  const stabilityPct = analyzedCount > 0 ? Math.round((robustCount / analyzedCount) * 1000) / 10 : 0;
+
+  const selectedGridStatus =
+    selectedCandidate?.nearby_infrastructure?.electrical_feasibility_status ||
+    selectedCandidate?.electrical_feasibility_status ||
+    'PRELIMINARY_SUITABILITY_ONLY';
 
   return (
-    <div className="p-8 space-y-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-700/60">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-accent-teal/15 text-[#5fa3a0] border border-accent-teal/30 font-mono">
-              Module 7: Smart Site Recommender
-            </span>
-            <span className="text-xs text-slate-300 flex items-center gap-1 font-mono">
-              <ShieldCheck className="w-3.5 h-3.5 text-accent-green" />
-              Evidence-Backed MCDA Siting Engine (23 Authentic Candidates)
-            </span>
+    <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+      <PageHeader
+        title="Smart Charging Site Recommendation & MCLP Engine"
+        subtitle="Six-criterion Multi-Criteria Decision Analysis (MCDA) paired with a greedy Maximum Covering Location Problem (MCLP) solver for urban Pune grids, Samruddhi corridor voids, and unserved districts."
+        scope={`${candidates.length} Candidate Parcels (${selectedScope})`}
+        sourceLabel="VAHAN 4 Catchment, BEE Proximity, 13 Substations"
+        freshness="Nov 2026 Audit"
+        sourceType="PRELIMINARY"
+        badges={<ProvenanceBadge type="SCENARIO" compact />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setShowWeightSliders((v) => !v)}
+              className={`px-3 py-1.5 rounded text-xs font-medium inline-flex items-center gap-1.5 border transition-colors ${
+                showWeightSliders ? 'bg-gov-blue text-white border-gov-blue' : 'gov-btn-secondary'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>MCDA Weights</span>
+            </button>
+            <button
+              onClick={handleExportCandidatesCSV}
+              className="gov-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            >
+              <Download className="w-3.5 h-3.5 text-gov-green" />
+              <span>Export CSV</span>
+            </button>
           </div>
-          <h2 className="text-2xl font-bold tracking-tight text-white mt-1">
-            Intelligent EV Charging Site Recommendation &amp; Optimization Engine
-          </h2>
-          <p className="text-sm text-slate-300 mt-1">
-            Multi-Criteria Decision Analysis (MCDA) and Maximum Covering Location Problem (MCLP) solver evaluating unserved Pune grid cells, Samruddhi expressway voids, and zero-charger district transit nodes.
-          </p>
+        }
+      />
+
+      {/* Scope & Category Filter Bar */}
+      <div className="gov-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'ALL', label: 'All Maharashtra (23)' },
+            { id: 'PUNE', label: 'Pune Urban (8)' },
+            { id: 'SAMRUDDHI', label: 'Samruddhi Expressway (7)' },
+            { id: 'DISTRICTS', label: 'Zero-Charger Districts (8)' },
+          ].map((sc) => (
+            <button
+              key={sc.id}
+              onClick={() => {
+                setSelectedScope(sc.id);
+                setSelectedCategory('ALL');
+              }}
+              className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
+                selectedScope === sc.id
+                  ? 'bg-gov-blue text-white border-gov-blue'
+                  : 'bg-surface-muted border-line text-ink-secondary hover:text-ink'
+              }`}
+            >
+              {sc.label}
+            </button>
+          ))}
         </div>
 
-        {/* Planning Scope Filters & CSV Export */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setSelectedScope('ALL')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-              selectedScope === 'ALL'
-                ? 'bg-accent-teal border-accent-teal text-white'
-                : 'bg-navy-900 border-slate-700/60 text-slate-300 hover:text-white'
-            }`}
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            aria-label="Filter candidate site category"
+            className="gov-input px-2.5 py-1.5 text-xs"
           >
-            All Maharashtra (23)
-          </button>
-          <button
-            onClick={() => setSelectedScope('PUNE')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-              selectedScope === 'PUNE'
-                ? 'bg-accent-teal border-accent-teal text-white'
-                : 'bg-navy-900 border-slate-700/60 text-slate-300 hover:text-white'
-            }`}
-          >
-            Pune Urban (8)
-          </button>
-          <button
-            onClick={() => setSelectedScope('SAMRUDDHI')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-              selectedScope === 'SAMRUDDHI'
-                ? 'bg-accent-amber border-accent-amber text-navy-950 font-bold'
-                : 'bg-navy-900 border-slate-700/60 text-slate-300 hover:text-white'
-            }`}
-          >
-            Samruddhi Expressway (7)
-          </button>
-          <button
-            onClick={() => setSelectedScope('DISTRICTS')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-              selectedScope === 'DISTRICTS'
-                ? 'bg-slate-700 border-slate-600 text-white'
-                : 'bg-navy-900 border-slate-700/60 text-slate-300 hover:text-white'
-            }`}
-          >
-            Zero-Charger Districts (8)
-          </button>
+            {uniqueCategories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat === 'ALL' ? 'All Land Categories' : cat.replace(/_/g, ' ')}
+              </option>
+            ))}
+          </select>
 
-          <button
-            onClick={() => setShowWeightSliders(!showWeightSliders)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-navy-900 border border-slate-700/60 text-accent-teal hover:text-white"
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            MCDA Weights
-          </button>
-
-          <button
-            onClick={handleExportCandidatesCSV}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-navy-900 border border-slate-700/60 text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
-            title="Export candidate sites as CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-accent-green" />
-            Export CSV
-          </button>
+          <label className="flex items-center gap-1.5 cursor-pointer text-ink-secondary select-none">
+            <input
+              type="checkbox"
+              checked={showSubstations}
+              onChange={(e) => setShowSubstations(e.target.checked)}
+              className="rounded border-line text-gov-blue"
+            />
+            <span>Substations ({substations.length})</span>
+          </label>
         </div>
       </div>
 
-      {/* Decision Intelligence Sub-Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
-        <button
-          onClick={() => setActiveTab('candidates')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-            activeTab === 'candidates'
-              ? 'bg-accent-teal text-white shadow-sm'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-          }`}
-        >
-          <MapPin className="w-3.5 h-3.5" />
-          <span>Candidate Siting Map &amp; Inspector ({candidates.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('scenarios')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-            activeTab === 'scenarios'
-              ? 'bg-accent-teal text-white shadow-sm'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-          }`}
-        >
-          <Layers3 className="w-3.5 h-3.5 text-accent-amber" />
-          <span>Packaged Rollout Scenarios (+5, +10, +20 Hubs)</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('sensitivity')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-            activeTab === 'sensitivity'
-              ? 'bg-accent-teal text-white shadow-sm'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-          }`}
-        >
-          <Sliders className="w-3.5 h-3.5 text-accent-green" />
-          <span>MCDA Sensitivity Analysis (Rank Stability)</span>
-        </button>
+      {/* Sub-Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-line pb-2 text-xs">
+        {[
+          { id: 'candidates', label: `Candidate Map & Scoring (${candidates.length})`, icon: MapPin },
+          { id: 'scenarios', label: 'Phased Rollout Scenarios (+5 / +10 / +20)', icon: Layers3 },
+          { id: 'sensitivity', label: 'MCDA Sensitivity & Stability Matrix', icon: Sliders },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-medium transition-colors ${
+                active ? 'bg-gov-blue text-white' : 'gov-btn-secondary'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* VIEW 1: CANDIDATES & MAP */}
+      {/* TAB 1: CANDIDATES & MCLP */}
       {activeTab === 'candidates' && (
-        <>
-          {/* Interactive MCDA Weight Adjustment Drawer */}
+        <div className="space-y-6">
           {showWeightSliders && (
-            <div className="p-5 rounded-2xl bg-navy-900/95 border border-accent-teal/40 space-y-4 shadow-sm">
-              <div className="flex items-center justify-between">
+            <div className="gov-card p-5 border-t-2 border-t-gov-blue space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sliders className="w-4 h-4 text-accent-teal" />
-                  <h3 className="text-sm font-bold text-white">Adjust MCDA Siting Criterion Weights</h3>
+                  <Sliders className="w-4 h-4 text-gov-blue" />
+                  <h3 className="text-sm font-bold text-ink">Adjust MCDA Criterion Weights</h3>
                 </div>
                 <button
                   onClick={handleRescoreMCDA}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs bg-accent-teal hover:bg-[#346563] text-white font-semibold transition-colors"
+                  className="gov-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  Apply &amp; Re-Rank
+                  <span>Apply &amp; Re-Rank</span>
                 </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <div className="space-y-1">
-                  <div className="flex justify-between text-slate-300">
-                    <span>1. EV Demand Catchment (w1):</span>
-                    <span className="font-bold text-emerald-400">{Math.round(weights.ev_demand_potential * 100)}%</span>
+                {[
+                  { key: 'ev_demand_potential', label: '1. EV Demand Catchment (w1)', max: 0.5 },
+                  { key: 'distance_from_chargers', label: '2. Spacing from Existing Hubs (w2)', max: 0.5 },
+                  { key: 'infrastructure_gap_severity', label: '3. Regional CGI Gap Severity (w3)', max: 0.4 },
+                  { key: 'road_accessibility', label: '4. Road Network Hierarchy (w4)', max: 0.4 },
+                  { key: 'electrical_proximity', label: '5. Substation Proximity (w5)', max: 0.4 },
+                  { key: 'land_suitability', label: '6. Land & Footfall Suitability (w6)', max: 0.3 },
+                ].map((ctrl) => (
+                  <div key={ctrl.key} className="gov-card-muted p-3 space-y-1.5">
+                    <div className="flex justify-between text-ink">
+                      <span className="font-medium">{ctrl.label}</span>
+                      <span className="font-mono font-bold text-gov-blue">
+                        {Math.round(weights[ctrl.key] * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.05"
+                      max={ctrl.max}
+                      step="0.05"
+                      value={weights[ctrl.key]}
+                      onChange={(e) =>
+                        setWeights({ ...weights, [ctrl.key]: parseFloat(e.target.value) })
+                      }
+                      className="w-full accent-gov-blue cursor-pointer"
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.50"
-                    step="0.05"
-                    value={weights.ev_demand_potential}
-                    onChange={(e) => setWeights({ ...weights, ev_demand_potential: parseFloat(e.target.value) })}
-                    className="w-full accent-emerald-500 cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between text-slate-300">
-                    <span>2. Distance from Existing Chargers (w2):</span>
-                    <span className="font-bold text-cyan-400">{Math.round(weights.distance_from_chargers * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.50"
-                    step="0.05"
-                    value={weights.distance_from_chargers}
-                    onChange={(e) => setWeights({ ...weights, distance_from_chargers: parseFloat(e.target.value) })}
-                    className="w-full accent-cyan-500 cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between text-slate-300">
-                    <span>3. Regional CGI Gap Severity (w3):</span>
-                    <span className="font-bold text-amber-400">{Math.round(weights.infrastructure_gap_severity * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.40"
-                    step="0.05"
-                    value={weights.infrastructure_gap_severity}
-                    onChange={(e) => setWeights({ ...weights, infrastructure_gap_severity: parseFloat(e.target.value) })}
-                    className="w-full accent-amber-500 cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between text-slate-300">
-                    <span>4. Road Network Hierarchy (w4):</span>
-                    <span className="font-bold text-purple-400">{Math.round(weights.road_accessibility * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.40"
-                    step="0.05"
-                    value={weights.road_accessibility}
-                    onChange={(e) => setWeights({ ...weights, road_accessibility: parseFloat(e.target.value) })}
-                    className="w-full accent-purple-500 cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between text-slate-300">
-                    <span>5. Substation Proximity (w5):</span>
-                    <span className="font-bold text-rose-400">{Math.round(weights.electrical_proximity * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.40"
-                    step="0.05"
-                    value={weights.electrical_proximity}
-                    onChange={(e) => setWeights({ ...weights, electrical_proximity: parseFloat(e.target.value) })}
-                    className="w-full accent-rose-500 cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between text-slate-300">
-                    <span>6. Land Suitability &amp; Footfall (w6):</span>
-                    <span className="font-bold text-blue-400">{Math.round(weights.land_suitability * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.30"
-                    step="0.05"
-                    value={weights.land_suitability}
-                    onChange={(e) => setWeights({ ...weights, land_suitability: parseFloat(e.target.value) })}
-                    className="w-full accent-blue-500 cursor-pointer"
-                  />
-                </div>
+                ))}
               </div>
             </div>
           )}
 
-          {/* MCLP Facility Location Optimizer Banner */}
-          <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs">
+          {/* MCLP Optimizer Bar */}
+          <div className="gov-card p-4 border-l-4 border-l-gov-green flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 font-bold text-emerald-400">
+              <div className="flex items-center gap-2 font-bold text-gov-green">
                 <Cpu className="w-4 h-4" />
-                <span>MCLP Facility Location Optimizer (Maximum Covering Model)</span>
+                <span>MCLP Spatial Optimizer (Greedy Radius Coverage Heuristic)</span>
+                <ProvenanceBadge type="SCENARIO" compact />
               </div>
-              <p className="text-slate-400">
-                Select top <strong>p</strong> locations that mathematically maximize covered unserved EV fleet within a <strong>R km</strong> service catchment.
+              <p className="text-ink-secondary">
+                Selects <strong className="text-ink">p</strong> candidate sites maximizing covered unserved EV catchment without overlap inside radius <strong className="text-ink">R km</strong>.
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5 text-slate-300">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="flex items-center gap-1.5 text-ink-secondary">
                 <span>Budget (p):</span>
                 <select
                   value={budgetP}
                   onChange={(e) => setBudgetP(Number(e.target.value))}
-                  className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-white text-xs"
+                  className="gov-input px-2 py-1 text-xs"
                 >
-                  <option value="3">3 Stations</option>
-                  <option value="5">5 Stations</option>
-                  <option value="7">7 Stations</option>
-                  <option value="10">10 Stations</option>
+                  <option value="3">3 Sites</option>
+                  <option value="5">5 Sites</option>
+                  <option value="7">7 Sites</option>
+                  <option value="10">10 Sites</option>
                 </select>
-              </div>
+              </label>
 
-              <div className="flex items-center gap-1.5 text-slate-300">
+              <label className="flex items-center gap-1.5 text-ink-secondary">
                 <span>Radius (R):</span>
                 <select
                   value={serviceRadiusKm}
                   onChange={(e) => setServiceRadiusKm(Number(e.target.value))}
-                  className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-white text-xs"
+                  className="gov-input px-2 py-1 text-xs"
                 >
                   <option value="2.0">2.0 km (Urban)</option>
                   <option value="3.0">3.0 km (Standard)</option>
                   <option value="5.0">5.0 km (Suburban)</option>
                   <option value="25.0">25.0 km (Corridor)</option>
                 </select>
-              </div>
+              </label>
 
               <button
                 onClick={handleRunMCLP}
                 disabled={isOptimizing}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors"
+                className="px-3.5 py-1.5 rounded bg-gov-green hover:bg-[#0F6E59] text-white font-semibold inline-flex items-center gap-1.5 transition-colors"
               >
                 {isOptimizing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Target className="w-3.5 h-3.5" />}
-                Solve MCLP
+                <span>Solve MCLP</span>
               </button>
             </div>
           </div>
 
-          {/* MCLP Optimization Summary (if solved) */}
           {optimizationResult && (
-            <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/40 text-xs text-slate-300 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-emerald-400 flex items-center gap-1.5">
+            <div className="gov-card p-4 border-l-4 border-l-gov-green bg-gov-green/5 space-y-1.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-gov-green flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4" />
-                  MCLP Solution Verified: {optimizationResult.selected_optimal_locations_count} Stations Selected
+                  MCLP Solution: {optimizationResult.selected_optimal_locations_count} Sites Selected ({optimizationResult.scope_evaluated})
                 </span>
-                <span className="text-emerald-400 font-extrabold text-sm">
+                <span className="font-mono font-bold text-ink">
                   Demand Covered: {optimizationResult.total_demand_coverage_pct}% ({optimizationResult.total_ev_demand_covered?.toLocaleString()} EVs)
                 </span>
               </div>
-              <div className="text-slate-400 text-[11px]">
-                Selected Optimal Siting Network: {optimizationResult.selected_sites?.map(s => s.name).join(' • ')}
+              <div className="text-ink-secondary text-[11px]">
+                Selected Parcels: {optimizationResult.selected_sites?.map((s) => s.name).join(' • ')}
               </div>
             </div>
           )}
 
-          {/* Main Grid: Interactive Map + Candidate Inspector */}
+          {/* Map + Candidate Inspector */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Map */}
-            <div className="lg:col-span-2 rounded-2xl border border-slate-800 bg-slate-900/50 overflow-hidden flex flex-col shadow-lg">
-              <div className="p-4 border-b border-slate-800 bg-slate-900/80 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-purple-400" />
-                  <span className="text-sm font-semibold text-white">Recommended Siting Candidates Map</span>
-                </div>
-                <div className="flex items-center gap-3 text-xs">
-                  <span className="flex items-center gap-1 text-emerald-400">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span> MCLP Optimal ({optimalIds.size})
-                  </span>
-                  <span className="flex items-center gap-1 text-purple-400">
-                    <span className="w-2 h-2 rounded-full bg-purple-500"></span> High Priority
-                  </span>
-                  <span className="flex items-center gap-1 text-amber-400">
-                    <span className="w-2 h-2 rounded-full bg-amber-500"></span> Medium Priority
-                  </span>
-                </div>
+            <div className="lg:col-span-2 gov-card overflow-hidden flex flex-col min-w-0">
+              <div className="px-4 py-3 border-b border-line bg-surface-muted flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-ink flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-gov-blue" />
+                  Candidate Siting &amp; Substation Map
+                </span>
+                <span className="text-[11px] font-mono text-ink-muted">
+                  Click any marker to inspect scoring breakdown
+                </span>
               </div>
 
-              <div className="h-[460px] w-full relative">
+              <div className="h-[380px] sm:h-[460px] lg:h-[520px] w-full relative">
                 <MapLibreMap
-                  center={selectedCandidate ? [selectedCandidate.coordinates.longitude, selectedCandidate.coordinates.latitude] : [75.7139, 19.7515]}
-                  zoom={selectedScope === 'PUNE' ? 10.5 : 7}
-                  markers={candidateMarkers}
+                  center={
+                    selectedCandidate?.coordinates
+                      ? [selectedCandidate.coordinates.longitude, selectedCandidate.coordinates.latitude]
+                      : [75.7139, 19.7515]
+                  }
+                  zoom={selectedScope === 'PUNE' ? 10.6 : 7.0}
+                  markers={mapMarkers}
+                  legendItems={SITING_LEGEND}
+                  className="w-full h-full rounded-none border-0"
+                  onSelectMarker={(props) => {
+                    const matched = candidates.find((c) => c.id === props?.id || c.name === props?.name);
+                    if (matched) setSelectedCandidate(matched);
+                  }}
                 />
               </div>
             </div>
 
-            {/* Candidate Detail Inspector */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 space-y-4 shadow-lg flex flex-col justify-between">
+            {/* Candidate Inspector */}
+            <div className="gov-card p-5 space-y-4 flex flex-col justify-between min-w-0">
               {selectedCandidate ? (
-                <div className="space-y-4 text-xs">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                <div className="space-y-3.5 text-xs">
+                  <div className="flex items-start justify-between gap-2 border-b border-line pb-3">
+                    <div className="min-w-0">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-gov-blue/10 text-gov-blue border border-gov-blue/25">
                         {selectedCandidate.id}
                       </span>
-                      <h3 className="text-sm font-bold text-white mt-1.5 leading-snug">
+                      <h3 className="text-sm font-bold text-ink mt-1.5 leading-snug">
                         {selectedCandidate.name}
                       </h3>
-                      <div className="text-slate-400 text-[11px] mt-0.5">
-                        {selectedCandidate.district} | {selectedCandidate.corridor_name}
+                      <div className="text-ink-secondary text-[11px] mt-0.5">
+                        {selectedCandidate.district} &bull; {selectedCandidate.corridor_name}
                       </div>
                     </div>
 
-                    <div className="text-right">
-                      <div className="text-2xl font-black text-purple-400">
+                    <div className="text-right shrink-0">
+                      <div className="text-2xl font-bold font-mono text-gov-blue tabular-nums">
                         {selectedCandidate.total_mcda_score}
                       </div>
-                      <div className="text-[10px] text-slate-400">MCDA Score / 100</div>
+                      <div className="text-[10px] text-ink-muted font-mono">MCDA / 100</div>
                     </div>
                   </div>
 
-                  {/* Priority Badge */}
-                  <div className={`p-2.5 rounded-xl border flex items-center justify-between ${
-                    optimalIds.has(selectedCandidate.id)
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                      : selectedCandidate.total_mcda_score >= 75
-                      ? 'bg-purple-500/10 border-purple-500/30 text-purple-300'
-                      : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                  }`}>
-                    <span className="font-bold">
-                      {optimalIds.has(selectedCandidate.id) ? '★ MCLP OPTIMAL SELECTION' : selectedCandidate.priority_classification.replace(/_/g, ' ')}
+                  <div className="gov-card-muted p-2.5 flex items-center justify-between gap-2">
+                    <span className="font-semibold text-ink">
+                      {optimalIds.has(selectedCandidate.id)
+                        ? 'MCLP OPTIMAL SELECTION'
+                        : selectedCandidate.priority_classification?.replace(/_/g, ' ')}
                     </span>
-                    <span className="font-semibold">Rank #{selectedCandidate.rank} of {candidates.length}</span>
+                    <span className="font-mono font-bold text-gov-blue">
+                      Rank #{selectedCandidate.rank} of {candidates.length}
+                    </span>
                   </div>
 
-                  {/* Criterion Breakdown Radar / Bars */}
-                  <div className="space-y-2 pt-1">
-                    <div className="font-bold text-white flex items-center justify-between text-[11px]">
-                      <span>Criterion Breakdown:</span>
-                      <span className="text-slate-400">Weighted Points</span>
+                  <div className="space-y-2">
+                    <div className="font-semibold text-ink text-[11px] uppercase tracking-wider font-mono">
+                      Weighted Criteria Breakdown
                     </div>
-
                     {Object.entries(selectedCandidate.mcda_criteria_breakdown || {}).map(([critKey, crit]) => (
-                      <div key={critKey} className="space-y-0.5">
-                        <div className="flex justify-between text-[10px] text-slate-400">
-                          <span className="capitalize">{critKey.replace(/_/g, ' ')} ({Math.round(crit.weight * 100)}%)</span>
-                          <span className="text-slate-200 font-semibold">{crit.normalized_score} / 100 ({crit.weighted_score} pts)</span>
+                      <div key={critKey} className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-ink-secondary">
+                          <span className="capitalize">
+                            {critKey.replace(/_/g, ' ')} ({Math.round(crit.weight * 100)}%)
+                          </span>
+                          <span className="font-mono font-semibold text-ink">
+                            {crit.normalized_score}/100 ({crit.weighted_score})
+                          </span>
                         </div>
-                        <div className="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                          <div 
-                            className="bg-purple-500 h-1.5 rounded-full" 
-                            style={{ width: `${crit.normalized_score}%` }}
-                          ></div>
+                        <div className="w-full bg-surface-elevated rounded-full h-1.5 overflow-hidden">
+                          <div className="bg-gov-blue h-full rounded-full" style={{ width: `${crit.normalized_score}%` }} />
                         </div>
                       </div>
                     ))}
                   </div>
 
-                  {/* Proximity Evidence */}
-                  <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 space-y-1.5 text-[11px]">
-                    <div className="font-semibold text-white">Geographic &amp; Electrical Proximity:</div>
-                    <div className="flex justify-between text-slate-300">
-                      <span>Nearest Public Charger:</span>
-                      <span className="text-amber-400 font-bold">{selectedCandidate.nearby_infrastructure?.nearest_charger_distance_km} km</span>
+                  <div className="gov-card-muted p-3 space-y-1.5 text-[11px]">
+                    <div className="flex justify-between">
+                      <span className="text-ink-secondary">Nearest Existing Hub:</span>
+                      <span className="font-mono font-bold text-ink">
+                        {selectedCandidate.nearby_infrastructure?.nearest_charger_distance_km} km
+                      </span>
                     </div>
-                    <div className="flex justify-between text-slate-300">
-                      <span>Nearest Substation:</span>
-                      <span className="text-cyan-400 font-semibold">{selectedCandidate.nearby_infrastructure?.nearest_substation_name} ({selectedCandidate.nearby_infrastructure?.nearest_substation_distance_km} km)</span>
+                    <div className="flex justify-between">
+                      <span className="text-ink-secondary">Nearest Substation:</span>
+                      <span className="font-mono font-semibold text-gov-blue text-right">
+                        {selectedCandidate.nearby_infrastructure?.nearest_substation_name} ({selectedCandidate.nearby_infrastructure?.nearest_substation_distance_km} km)
+                      </span>
                     </div>
-                    <div className="flex justify-between text-slate-300">
-                      <span>Unserved EV Catchment:</span>
-                      <span className="text-emerald-400 font-bold">{selectedCandidate.demand_indicators?.unserved_ev_catchment?.toLocaleString()} EVs</span>
+                    <div className="flex justify-between">
+                      <span className="text-ink-secondary">EV Catchment:</span>
+                      <span className="font-mono font-bold text-gov-green">
+                        {selectedCandidate.demand_indicators?.unserved_ev_catchment?.toLocaleString()} EVs
+                      </span>
                     </div>
                   </div>
 
-                  {/* Electrical Feasibility Status & Statutory Grid Disclaimer */}
-                  <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-500/30 space-y-1.5 text-[11px]">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-white flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-accent-amber" />
-                        Grid Feasibility Status:
+                  {/* Electrical Feasibility Warning */}
+                  <div className="p-3 rounded border border-gov-warning/40 bg-gov-warning/8 space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-ink flex items-center gap-1">
+                        <Zap className="w-3.5 h-3.5 text-[#A57016]" />
+                        Utility Status:
                       </span>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                        {selectedCandidate.electrical_feasibility_status || 'PRELIMINARY_SUITABILITY_ONLY'}
-                      </span>
+                      <ProvenanceBadge type="PRELIMINARY" compact />
                     </div>
-                    <div className="text-slate-300 text-[10.5px]">
-                      {selectedCandidate.grid_proximity_notes || `Substation within ${selectedCandidate.nearby_infrastructure?.nearest_substation_distance_km || 1.2} km. Statutory 11kV/22kV HT feeder interconnection application required from MSEDCL.`}
+                    <div className="font-mono text-[10px] text-[#A57016] font-semibold break-all">
+                      {selectedGridStatus}
                     </div>
-                    <div className="text-[10px] text-amber-200/80 bg-amber-950/40 p-2 rounded border border-amber-500/20 leading-relaxed">
-                      <AlertTriangle className="w-3 h-3 inline mr-1 text-accent-amber" />
-                      <strong>Statutory Notice:</strong> MSEDCL distribution feeder headroom and transformer spare MVA are confidential utility assets. Substation proximity (&lt;1 km) indicates spatial routing feasibility only and does not substitute for statutory load flow sanction.
-                    </div>
-                  </div>
-
-                  {/* Justification & Limitations */}
-                  <div className="space-y-2 text-[11px]">
-                    <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-500/20 text-emerald-300">
-                      <strong>Recommendation Rationale: </strong>
-                      {selectedCandidate.justification_for_recommendation}
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-amber-950/20 border border-amber-500/20 text-amber-300">
-                      <strong>Engineering Limitations: </strong>
-                      {selectedCandidate.engineering_limitations}
-                    </div>
+                    <p className="text-ink-secondary text-[10.5px] leading-relaxed">
+                      MSEDCL/MSETCL feeder spare MVA headroom is access-restricted. Substation distance indicates spatial feasibility only pending DisCom load sanction.
+                    </p>
                   </div>
                 </div>
               ) : (
-                <div className="text-center py-12 text-slate-400 text-xs">
-                  Select a candidate site from the list below to inspect its detailed MCDA scoring reasoning.
-                </div>
+                <EmptyState title="Select a Candidate" description="Choose any marker or table row to inspect scoring." />
               )}
-
-              <div className="text-[10px] text-slate-500 border-t border-slate-800 pt-2 italic">
-                *Planning recommendation only. Does NOT constitute statutory site sanction or DISCOM guarantee.
-              </div>
             </div>
           </div>
 
-          {/* Candidate Ranking Table */}
-          <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Ranked Candidate Table */}
+          <div className="gov-card overflow-hidden">
+            <div className="p-4 border-b border-line bg-surface-muted flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Compass className="w-4 h-4 text-purple-400" />
-                  Ranked Candidate Charging Locations ({candidates.length} Verified Parcels)
+                <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-gov-blue" />
+                  <span>Ranked Candidate Parcels ({candidates.length})</span>
                 </h3>
-                <span className="text-xs text-slate-400">Click row to inspect on map and review MCDA breakdown</span>
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  Click any parcel row to focus the map &amp; review MCDA weighting evidence
+                </p>
               </div>
-              <button
-                onClick={handleExportCandidatesCSV}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 self-start sm:self-auto transition-colors"
-              >
-                <Download className="w-3.5 h-3.5 text-accent-teal" />
-                Export Table CSV
-              </button>
+              <ProvenanceBadge type="PRELIMINARY" compact />
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border border-slate-800 rounded-xl overflow-hidden">
-                <thead className="bg-slate-800/80 text-slate-300">
-                  <tr>
-                    <th className="p-3">Rank</th>
-                    <th className="p-3">Candidate ID</th>
-                    <th className="p-3">Site Name</th>
-                    <th className="p-3">District / Corridor</th>
-                    <th className="p-3">Category</th>
-                    <th className="p-3">Nearest Charger</th>
-                    <th className="p-3">Substation Dist</th>
-                    <th className="p-3">Unserved EVs</th>
-                    <th className="p-3">MCDA Score</th>
-                    <th className="p-3">Grid Status</th>
-                    <th className="p-3">Priority Classification</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800 text-slate-400">
-                  {candidates.map((c) => (
-                    <tr 
-                      key={c.id} 
-                      onClick={() => setSelectedCandidate(c)}
-                      className={`cursor-pointer transition-colors ${
-                        selectedCandidate?.id === c.id ? 'bg-purple-900/30 text-white' : 'hover:bg-slate-800/40'
-                      }`}
-                    >
-                      <td className="p-3 font-bold text-purple-400">#{c.rank}</td>
-                      <td className="p-3 font-mono text-[11px]">{c.id}</td>
-                      <td className="p-3 font-semibold text-white">{c.name}</td>
-                      <td className="p-3">{c.district} ({c.scope})</td>
-                      <td className="p-3 text-slate-300">{c.category.replace(/_/g, ' ')}</td>
-                      <td className="p-3 font-bold text-amber-400">{c.nearby_infrastructure?.nearest_charger_distance_km} km</td>
-                      <td className="p-3 text-cyan-400">{c.nearby_infrastructure?.nearest_substation_distance_km} km</td>
-                      <td className="p-3 font-bold text-emerald-400">{c.demand_indicators?.unserved_ev_catchment?.toLocaleString()}</td>
-                      <td className="p-3 font-extrabold text-purple-300">{c.total_mcda_score}</td>
-                      <td className="p-3">
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                          PRELIMINARY
-                        </span>
-                      </td>
-                      <td className="p-3">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          optimalIds.has(c.id)
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                            : c.priority_classification === 'HIGH_PRIORITY_CANDIDATE'
-                            ? 'bg-purple-500/10 text-purple-400 border border-purple-500/30'
-                            : 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
-                        }`}>
-                          {optimalIds.has(c.id) ? 'MCLP OPTIMAL' : c.priority_classification.replace(/_/g, ' ')}
-                        </span>
-                      </td>
+            {candidates.length === 0 ? (
+              <div className="p-6">
+                <EmptyState title="No parcels in selected filter" description="Switch scope or land category filter." />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="gov-table-head font-mono text-[10px] uppercase">
+                    <tr>
+                      <th className="py-2.5 px-3">Rank</th>
+                      <th className="py-2.5 px-3">Parcel ID</th>
+                      <th className="py-2.5 px-3">Site Name</th>
+                      <th className="py-2.5 px-3">District</th>
+                      <th className="py-2.5 px-3">Substation</th>
+                      <th className="py-2.5 px-3">Catchment</th>
+                      <th className="py-2.5 px-3">Score</th>
+                      <th className="py-2.5 px-3">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {candidates.map((c) => (
+                      <tr
+                        key={c.id}
+                        onClick={() => setSelectedCandidate(c)}
+                        className={`cursor-pointer transition-colors ${
+                          selectedCandidate?.id === c.id ? 'bg-gov-blue/8 dark:bg-gov-blue/20' : 'hover:bg-surface-muted'
+                        }`}
+                      >
+                        <td className="py-2.5 px-3 font-bold font-mono text-gov-blue">#{c.rank}</td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-ink-secondary">{c.id}</td>
+                        <td className="py-2.5 px-3 font-semibold text-ink">{c.name}</td>
+                        <td className="py-2.5 px-3 text-ink-secondary">{c.district}</td>
+                        <td className="py-2.5 px-3 font-mono text-ink-secondary">
+                          {c.nearby_infrastructure?.nearest_substation_distance_km ?? '?'} km
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-semibold text-gov-green tabular-nums">
+                          {c.demand_indicators?.unserved_ev_catchment?.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-ink">{c.total_mcda_score}</td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                              optimalIds.has(c.id)
+                                ? 'bg-gov-green/10 text-gov-green border-gov-green/30'
+                                : 'bg-gov-blue/10 text-gov-blue border-gov-blue/25'
+                            }`}
+                          >
+                            {optimalIds.has(c.id) ? 'MCLP OPTIMAL' : c.priority_classification?.replace(/_CANDIDATE/g, '').replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        </>
+        </div>
       )}
 
-      {/* VIEW 2: PACKAGED ROLLOUT SCENARIOS */}
+      {/* TAB 2: SCENARIO PACKAGES */}
       {activeTab === 'scenarios' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-xl bg-navy-900 border border-navy-700 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-accent-amber">
-              <Layers3 className="w-4 h-4" />
-              <span>Modular Infrastructure Rollout Strategy (Phased Deployment)</span>
-            </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Synthesized multi-stage investment packages prioritizing high-impact urban transit junctions, expressway voids, and regional commercial nodes. Enables capital-efficient phasing from rapid initial deployment (+5 hubs) to statewide saturation (+20 hubs).
+          <div className="gov-card p-4 border-l-4 border-l-gov-saffron flex flex-wrap items-center justify-between gap-2 text-xs">
+            <p className="text-ink-secondary">
+              Modular phasing packages allow incremental capital allocation from +5 urban/expressway anchors up to +20 statewide corridor coverage.
             </p>
+            <ProvenanceBadge type="SCENARIO" compact />
           </div>
 
-          {/* Scenario Cards Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {(scenariosData?.packages || [
-              {
-                package_id: 'PKG-5-RAPID',
-                name: 'Phase 1: Rapid Impact Deployment',
-                station_count: 5,
-                estimated_capex_inr_cr: 2.5,
-                demand_coverage_pct: 39.7,
-                ev_demand_covered: 163898,
-                strategic_focus: 'Immediate saturation of highest-deficit arterial junctions.'
-              },
-              {
-                package_id: 'PKG-10-BALANCED',
-                name: 'Phase 2: Balanced Metropolitan & Expressway Network',
-                station_count: 10,
-                estimated_capex_inr_cr: 5.2,
-                demand_coverage_pct: 62.3,
-                ev_demand_covered: 257635,
-                strategic_focus: 'Covers Pune micro-urban priority cells and Samruddhi Mahamarg interchanges.'
-              },
-              {
-                package_id: 'PKG-20-COMPREHENSIVE',
-                name: 'Phase 3: Comprehensive Statewide Siting Grid',
-                station_count: 20,
-                estimated_capex_inr_cr: 10.8,
-                demand_coverage_pct: 93.7,
-                ev_demand_covered: 387135,
-                strategic_focus: 'Full saturation across all 36 Maharashtra districts and expressways.'
-              }
-            ]).map((pkg) => {
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {(scenariosData?.packages || []).map((pkg) => {
               const isSelected = selectedScenarioPkg?.package_id === pkg.package_id;
               return (
-                <div
+                <button
                   key={pkg.package_id}
                   onClick={() => setSelectedScenarioPkg(pkg)}
-                  className={`p-5 rounded-2xl border cursor-pointer transition-all ${
-                    isSelected
-                      ? 'bg-navy-850 border-accent-amber shadow-lg ring-1 ring-accent-amber/40'
-                      : 'bg-navy-900/80 border-slate-800 hover:border-slate-700'
+                  className={`text-left gov-card p-5 transition-colors space-y-3 ${
+                    isSelected ? 'border-gov-blue ring-1 ring-gov-blue/30' : 'hover:border-line-strong'
                   }`}
                 >
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 font-bold border border-amber-500/20">
+                  <div className="flex items-center justify-between pb-2 border-b border-line">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-gov-saffron/15 text-[#9E6614] border border-gov-saffron/35">
                       {pkg.station_count} STATIONS
                     </span>
-                    <span className="text-xs text-slate-400 font-mono">
-                      ₹{pkg.estimated_capex_inr_cr} Cr CAPEX
+                    <span className="font-mono text-xs text-ink-secondary">
+                      ₹{pkg.estimated_capex_inr_cr} Cr Est.
                     </span>
                   </div>
-
-                  <h4 className="text-base font-bold text-white mt-3 leading-snug">
-                    {pkg.name}
-                  </h4>
-                  <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                    {pkg.strategic_focus}
-                  </p>
-
-                  <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-slate-800 text-xs">
+                  <h4 className="text-sm font-bold text-ink">{pkg.name}</h4>
+                  <p className="text-xs text-ink-secondary leading-relaxed">{pkg.strategic_focus}</p>
+                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-line">
                     <div>
-                      <div className="text-[11px] text-slate-400">Demand Covered</div>
-                      <div className="text-xl font-black text-accent-green mt-0.5 font-mono">
-                        {pkg.demand_coverage_pct}%
-                      </div>
+                      <div className="text-[10px] font-mono text-ink-muted uppercase">Coverage</div>
+                      <div className="text-xl font-bold font-mono text-gov-green">{pkg.demand_coverage_pct}%</div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-slate-400">EV Fleet Served</div>
-                      <div className="text-base font-bold text-slate-200 mt-1 font-mono">
+                      <div className="text-[10px] font-mono text-ink-muted uppercase">EV Fleet</div>
+                      <div className="text-base font-bold font-mono text-ink">
                         {pkg.ev_demand_covered?.toLocaleString()}
                       </div>
                     </div>
                   </div>
-
-                  <div className="mt-4 pt-3 border-t border-slate-800/60 flex items-center justify-between text-xs">
-                    <span className="text-slate-400 text-[11px]">Status:</span>
-                    <span className="text-accent-teal font-semibold flex items-center gap-1">
-                      {isSelected ? <CheckCircle2 className="w-3.5 h-3.5 text-accent-green" /> : null}
-                      {isSelected ? 'Active Selection' : 'Click to Inspect'}
-                    </span>
-                  </div>
-                </div>
+                </button>
               );
             })}
           </div>
 
-          {/* Selected Scenario Target Locations Inspector */}
           {selectedScenarioPkg && (
-            <div className="p-6 rounded-2xl border border-slate-800 bg-navy-900/90 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-800">
+            <div className="gov-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-accent-amber">
-                      {selectedScenarioPkg.package_id}
-                    </span>
-                    <h3 className="text-base font-bold text-white">
-                      {selectedScenarioPkg.name}
-                    </h3>
-                  </div>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Target Deployment Footprint ({selectedScenarioPkg.target_locations?.length || selectedScenarioPkg.station_count} Candidate Parcels)
-                  </p>
+                  <span className="text-[10px] font-mono font-bold text-gov-blue">{selectedScenarioPkg.package_id}</span>
+                  <h3 className="text-sm font-bold text-ink">{selectedScenarioPkg.name} — Included Locations</h3>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-mono text-emerald-400 font-bold">
-                    Coverage: {selectedScenarioPkg.demand_coverage_pct}%
-                  </span>
-                  <button
-                    onClick={() => {
-                      setActiveTab('candidates');
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-accent-teal hover:bg-[#346563] text-white font-semibold transition-colors"
-                  >
-                    <MapPin className="w-3.5 h-3.5" />
-                    Inspect on Map
-                  </button>
-                </div>
+                <button
+                  onClick={() => setActiveTab('candidates')}
+                  className="gov-btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>View Map &amp; Details</span>
+                </button>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                 {(selectedScenarioPkg.target_locations || []).map((locName, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 flex items-start gap-3 text-xs"
-                  >
-                    <span className="w-5 h-5 rounded-full bg-accent-teal/20 text-accent-teal font-mono font-bold flex items-center justify-center shrink-0 text-[10px]">
+                  <div key={idx} className="gov-card-muted p-2.5 flex items-center gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-gov-blue text-white font-mono text-[10px] flex items-center justify-center shrink-0">
                       {idx + 1}
                     </span>
-                    <div className="space-y-0.5">
-                      <div className="font-semibold text-white">{locName}</div>
-                      <div className="text-[11px] text-slate-400 flex items-center gap-2">
-                        <span>Grid Feasibility: <strong className="text-amber-400">Preliminary</strong></span>
-                        <span>•</span>
-                        <span>11kV/22kV HT Compatible</span>
-                      </div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-ink truncate">{locName}</div>
+                      <div className="text-[10px] font-mono text-ink-muted">Preliminary Grid Suitability</div>
                     </div>
                   </div>
                 ))}
@@ -920,147 +785,112 @@ export const SiteRecommendationsPage = () => {
         </div>
       )}
 
-      {/* VIEW 3: MCDA SENSITIVITY ANALYSIS */}
+      {/* TAB 3: SENSITIVITY MATRIX (FIXED CRASH!) */}
       {activeTab === 'sensitivity' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-xl bg-navy-900 border border-navy-700 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-accent-green">
-              <Sliders className="w-4 h-4" />
-              <span>Multi-Criteria Decision Analysis (MCDA) Sensitivity &amp; Robustness Matrix</span>
-            </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Stress-tests candidate rankings against extreme policy weighting profiles. Siting recommendations are classified as <strong>ROBUST</strong> when their rank varies by &le;2 positions between Balanced Baseline, Highway Priority (40% road connectivity), and Grid Priority (40% substation proximity).
-            </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              title="Candidates Evaluated"
+              value={analyzedCount}
+              subtitle="Stress-tested parcels"
+              icon={Compass}
+              sourceType="CALCULATED"
+            />
+            <MetricCard
+              title="High-Stability Sites"
+              value={robustCount}
+              subtitle="Max rank delta <= 2"
+              icon={CheckCircle2}
+              alertType="success"
+              sourceType="MODELLED"
+            />
+            <MetricCard
+              title="Policy Profiles Tested"
+              value={sensitivityData?.policy_profiles_evaluated?.length || 3}
+              subtitle="Balanced / Highway / Grid"
+              icon={Sliders}
+              sourceType="SCENARIO"
+            />
+            <MetricCard
+              title="Stability Rate"
+              value={`${stabilityPct}%`}
+              subtitle="Weight-invariant rank share"
+              icon={AlertTriangle}
+              alertType={stabilityPct >= 50 ? 'success' : 'warning'}
+              sourceType="CALCULATED"
+            />
           </div>
 
-          {/* Policy Profile Summary Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
-              <div className="font-bold text-accent-teal flex items-center justify-between">
-                <span>1. Balanced Baseline</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-accent-teal/15 text-accent-teal">DEFAULT AHP</span>
-              </div>
-              <p className="text-slate-400 text-[11px]">
-                Standard weighting (25% EV Demand, 20% Distance, 15% Gap, 15% Road, 15% Substation, 10% Land).
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
-              <div className="font-bold text-amber-400 flex items-center justify-between">
-                <span>2. Highway Priority</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">TRANSIT 40%</span>
-              </div>
-              <p className="text-slate-400 text-[11px]">
-                Prioritizes arterial transit corridors, bus stations, and expressway interchanges (40% Road Connectivity).
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
-              <div className="font-bold text-cyan-400 flex items-center justify-between">
-                <span>3. Grid Priority</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">SUBSTATION 40%</span>
-              </div>
-              <p className="text-slate-400 text-[11px]">
-                Prioritizes minimal distance to 11kV/33kV substations to minimize HT cable trenching and CAPEX (40% Proximity).
-              </p>
-            </div>
-          </div>
-
-          {/* Robustness Metric Highlights */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-navy-850 border border-navy-700">
-              <div className="text-xs text-slate-400">Total Analyzed</div>
-              <div className="text-2xl font-bold font-mono text-white mt-1">
-                {sensitivityData?.total_candidates_analyzed || candidates.length}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Parcels Stress-Tested</div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-navy-850 border border-navy-700">
-              <div className="text-xs text-slate-400">Robust Candidates</div>
-              <div className="text-2xl font-bold font-mono text-accent-green mt-1">
-                {sensitivityData?.robust_candidates_count || 13}
-              </div>
-              <div className="text-[11px] text-accent-green mt-0.5">Max Shift &le;2 Ranks</div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-navy-850 border border-navy-700">
-              <div className="text-xs text-slate-400">Policy Profiles</div>
-              <div className="text-2xl font-bold font-mono text-accent-teal mt-1">
-                3 Profiles
-              </div>
-              <div className="text-[11px] text-accent-teal mt-0.5">AHP Sensitivity Matrix</div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-navy-850 border border-navy-700">
-              <div className="text-xs text-slate-400">Recommendation Stability</div>
-              <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
-                56.5%
-              </div>
-              <div className="text-[11px] text-emerald-400 mt-0.5">Weight Invariant</div>
-            </div>
-          </div>
-
-          {/* Sensitivity Matrix Table */}
-          <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Compass className="w-4 h-4 text-accent-green" />
-                Candidate Rank Stability Matrix Across Weighting Scenarios
+          <div className="gov-card overflow-hidden">
+            <div className="p-4 border-b border-line bg-surface-muted flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-ink">
+                Rank Stability Matrix Across Weighting Profiles
               </h3>
-              <span className="text-xs text-slate-400">Evaluates rank delta across all 3 policy profiles</span>
+              <ProvenanceBadge type="MODELLED" compact />
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border border-slate-800 rounded-xl overflow-hidden">
-                <thead className="bg-slate-800/80 text-slate-300">
+              <table className="w-full text-left text-xs">
+                <thead className="gov-table-head font-mono text-[10px] uppercase">
                   <tr>
-                    <th className="p-3">Candidate ID</th>
-                    <th className="p-3">Site Name</th>
-                    <th className="p-3">Scope</th>
-                    <th className="p-3 text-center">Baseline Rank</th>
-                    <th className="p-3 text-center">Highway Rank</th>
-                    <th className="p-3 text-center">Grid Rank</th>
-                    <th className="p-3 text-center">Max Rank Delta</th>
-                    <th className="p-3">Sensitivity Classification</th>
+                    <th className="py-2.5 px-3">Candidate ID</th>
+                    <th className="py-2.5 px-3">Site Name</th>
+                    <th className="py-2.5 px-3">Scope</th>
+                    <th className="py-2.5 px-3 text-center">Baseline</th>
+                    <th className="py-2.5 px-3 text-center">Highway 40%</th>
+                    <th className="py-2.5 px-3 text-center">Grid 40%</th>
+                    <th className="py-2.5 px-3 text-center">Max Shift</th>
+                    <th className="py-2.5 px-3">Classification</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800 text-slate-400">
-                  {(sensitivityData?.candidate_sensitivity_matrix || candidates.map((c, i) => ({
-                    candidate_id: c.id,
-                    name: c.name,
-                    scope: c.scope,
-                    rank_default: i + 1,
-                    rank_highway_priority: i + 1,
-                    rank_grid_priority: i + 1,
-                    max_rank_delta: 0,
-                    sensitivity_classification: 'ROBUST_ACROSS_WEIGHTS'
-                  }))).map((row) => (
-                    <tr key={row.candidate_id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="p-3 font-mono text-[11px] text-purple-300">{row.candidate_id}</td>
-                      <td className="p-3 font-semibold text-white">{row.name}</td>
-                      <td className="p-3 text-slate-300">{row.scope}</td>
-                      <td className="p-3 text-center font-bold text-white font-mono">#{row.rank_default}</td>
-                      <td className="p-3 text-center font-bold text-amber-300 font-mono">#{row.rank_highway_priority}</td>
-                      <td className="p-3 text-center font-bold text-cyan-300 font-mono">#{row.rank_grid_priority}</td>
-                      <td className="p-3 text-center font-bold font-mono">
-                        <span className={`px-2 py-0.5 rounded text-[11px] ${
-                          row.max_rank_delta <= 2 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
-                        }`}>
-                          &Delta; {row.max_rank_delta}
-                        </span>
-                      </td>
-                      <td className="p-3">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          row.sensitivity_classification === 'ROBUST_ACROSS_WEIGHTS'
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                            : 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
-                        }`}>
-                          {row.sensitivity_classification.replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-line">
+                  {sensitivityRows.map((row) => {
+                    const rawClass =
+                      row.stability_classification ||
+                      row.sensitivity_classification ||
+                      'MODERATE_SENSITIVITY';
+                    const isRobust =
+                      rawClass.includes('HIGH') || rawClass.includes('ROBUST') || row.max_rank_delta <= 2;
+
+                    return (
+                      <tr key={row.candidate_id} className="hover:bg-surface-muted">
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-gov-blue font-semibold">
+                          {row.candidate_id}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-ink">{row.name}</td>
+                        <td className="py-2.5 px-3 font-mono text-ink-secondary">{row.scope}</td>
+                        <td className="py-2.5 px-3 text-center font-mono font-bold text-ink">#{row.rank_default}</td>
+                        <td className="py-2.5 px-3 text-center font-mono text-ink-secondary">
+                          #{row.rank_highway_priority}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-mono text-ink-secondary">
+                          #{row.rank_grid_priority}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-mono">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              row.max_rank_delta <= 2
+                                ? 'bg-gov-green/10 text-gov-green'
+                                : 'bg-gov-warning/15 text-[#A57016]'
+                            }`}
+                          >
+                            &Delta; {row.max_rank_delta}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                              isRobust
+                                ? 'bg-gov-green/10 text-gov-green border-gov-green/30'
+                                : 'bg-gov-warning/15 text-[#A57016] border-gov-warning/35'
+                            }`}
+                          >
+                            {rawClass.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -1,884 +1,1132 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Database, 
-  UploadCloud, 
-  Download, 
-  CheckCircle2, 
-  AlertTriangle, 
-  FileSpreadsheet, 
-  Eye, 
-  Play, 
-  Trash2, 
-  FileCheck, 
-  Layers, 
-  AlertCircle,
-  RefreshCw,
-  X,
-  FileCode,
-  Check,
-  ExternalLink,
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Database,
+  UploadCloud,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  FileSpreadsheet,
   ShieldCheck,
-  HelpCircle,
-  Info,
-  Copy
+  Trash2,
+  Play,
+  Eye,
+  Download,
+  RefreshCw,
+  FileCheck2,
+  Sparkles,
+  Lock,
+  ExternalLink,
+  Copy,
+  Check,
+  Filter,
+  X,
 } from 'lucide-react';
-import { 
-  getDatasetMetrics, 
-  listDatasets, 
-  uploadDataset, 
-  validateDataset, 
-  getDatasetDetails, 
-  importDataset, 
+import {
+  getDatasetMetrics,
+  listDatasets,
+  uploadDataset,
+  validateDataset,
+  importDataset,
+  getDatasetDetails,
   deleteDataset,
   getTrustRegister,
-  getQualityAudit
+  getQualityAudit,
+  checkHealth,
 } from '../services/api';
+import PageHeader from '../components/common/PageHeader';
+import MetricCard from '../components/common/MetricCard';
+import ProvenanceBadge from '../components/common/ProvenanceBadge';
+import { LoadingSkeleton, ErrorState, EmptyState } from '../components/common/StatusStates';
+
+const CORE_AUTH_IMPORT_IDS = new Set([
+  'IMP-BEE-EVYATRA-MH',
+  'IMP-VAHAN4-MH-OCT24',
+  'IMP-CENSUS-2011-MH',
+]);
+
+const TEST_FIXTURE_NAME_RE =
+  /^(valid_stations|missing_cols|out_of_bounds|duplicates|stations|registrations|reg)\./i;
+
+const isHistoricalFixtureRow = (row) => {
+  if (!row) return false;
+  if (CORE_AUTH_IMPORT_IDS.has(row.id)) return false;
+  return TEST_FIXTURE_NAME_RE.test(row.file_name || '');
+};
+
+const CATEGORIES = [
+  {
+    value: 'charging_stations',
+    label: 'Charging Stations Point Layer',
+    templateHref: '/data/templates/charging_stations_template.csv',
+    templateFile: 'charging_stations_template.csv',
+  },
+  {
+    value: 'charging_connectors',
+    label: 'Charging Connectors / Dispenser Specs',
+    templateHref: '/data/templates/charging_connectors_template.csv',
+    templateFile: 'charging_connectors_template.csv',
+  },
+  {
+    value: 'ev_registrations',
+    label: 'District EV Registration Totals (VAHAN)',
+    templateHref: '/data/templates/ev_registrations_template.csv',
+    templateFile: 'ev_registrations_template.csv',
+  },
+  {
+    value: 'candidate_locations',
+    label: 'Candidate Siting Parcels',
+    templateHref: '/data/templates/candidate_locations_template.csv',
+    templateFile: 'candidate_locations_template.csv',
+  },
+];
 
 export const DataManagementPage = () => {
-  const [metrics, setMetrics] = useState({
-    total_datasets: 0,
-    uploaded_count: 0,
-    validated_count: 0,
-    imported_count: 0,
-    rejected_count: 0,
-    total_records_processed: 0
-  });
+  const [activeTab, setActiveTab] = useState('trust'); // 'trust' | 'audit' | 'pipeline'
+  const [metrics, setMetrics] = useState(null);
   const [datasets, setDatasets] = useState([]);
   const [trustRegister, setTrustRegister] = useState(null);
   const [qualityAudit, setQualityAudit] = useState(null);
-  const [selectedProvenance, setSelectedProvenance] = useState(null);
-  const [copiedHash, setCopiedHash] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [uploadCategory, setUploadCategory] = useState('charging_stations');
-  const [isSyntheticUpload, setIsSyntheticUpload] = useState(false);
+  const [health, setHealth] = useState(null);
+
+  const [selectedDatasetId, setSelectedDatasetId] = useState(null);
   const [activeDatasetDetail, setActiveDatasetDetail] = useState(null);
-  const [actionMessage, setActionMessage] = useState(null);
-  const fileInputRef = useRef(null);
+  const [selectedProvenance, setSelectedProvenance] = useState(null);
 
-  const templates = [
-    { name: 'Charging Stations Template', file: 'charging_stations_template.csv', desc: 'Station name, lat/long, operator, access type' },
-    { name: 'Connectors & EVSE Template', file: 'charging_connectors_template.csv', desc: 'CCS-2, Type-2, Bharat AC-001, power (kW)' },
-    { name: 'EV Registrations Template', file: 'ev_registrations_template.csv', desc: 'District code, year, month, 2W/3W/4W/Bus' },
-    { name: 'Candidate Locations Template', file: 'candidate_locations_template.csv', desc: 'Petrol pumps, malls, transit nodes, substation proximity' },
-  ];
+  const [hideTestFixtures, setHideTestFixtures] = useState(true);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [copiedId, setCopiedId] = useState(null);
 
-  const fetchData = async () => {
+  // Upload staging state (active only when FastAPI backend is connected)
+  const [category, setCategory] = useState('charging_stations');
+  const [isSynthetic, setIsSynthetic] = useState(false);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const backendLive =
+    Boolean(health?.database === 'connected' || health?.mode === 'live') &&
+    !(health?.mode || '').toLowerCase().includes('static');
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      const [mRes, listRes, trRes, qaRes] = await Promise.allSettled([
-        getDatasetMetrics(), 
+      const [m, listRes, trustRes, auditRes, healthRes] = await Promise.all([
+        getDatasetMetrics(),
         listDatasets(),
         getTrustRegister(),
-        getQualityAudit()
+        getQualityAudit(),
+        checkHealth().catch(() => null),
       ]);
-      if (mRes.status === 'fulfilled') setMetrics(mRes.value);
-      if (listRes.status === 'fulfilled') setDatasets(listRes.value || []);
-      if (trRes.status === 'fulfilled') setTrustRegister(trRes.value);
-      if (qaRes.status === 'fulfilled') setQualityAudit(qaRes.value);
+      setMetrics(m || null);
+      const normalizedList = Array.isArray(listRes)
+        ? listRes
+        : Array.isArray(listRes?.datasets)
+          ? listRes.datasets
+          : [];
+      setDatasets(normalizedList);
+      setTrustRegister(trustRes || null);
+      setQualityAudit(auditRes || null);
+      setHealth(healthRes || null);
+
+      if (normalizedList.length > 0 && !selectedDatasetId) {
+        const defaultRow =
+          normalizedList.find((r) => CORE_AUTH_IMPORT_IDS.has(r.id)) || normalizedList[0];
+        if (defaultRow?.id) {
+          setSelectedDatasetId(defaultRow.id);
+        }
+      }
     } catch (err) {
-      console.error('Error fetching datasets:', err);
+      console.error('DataManagement load failure:', err);
+      setError('Unable to load dataset governance register and pipeline snapshots.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedDatasetId]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
 
-  const handleFileUpload = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  useEffect(() => {
+    if (!selectedDatasetId) {
+      setActiveDatasetDetail(null);
+      return;
+    }
+    let mounted = true;
+    getDatasetDetails(selectedDatasetId)
+      .then((res) => {
+        if (mounted) setActiveDatasetDetail(res);
+      })
+      .catch(() => {
+        if (mounted) setActiveDatasetDetail(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [selectedDatasetId]);
 
+  // Escape closes Trust Register detail modal cleanly
+  useEffect(() => {
+    if (!selectedProvenance) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setSelectedProvenance(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedProvenance]);
+
+  const handleCopyChecksum = (id, text) => {
+    if (!text) return;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const handleUpload = async (e) => {
+    e.preventDefault();
+    if (!selectedFile) return;
+    setUploading(true);
+    setFeedback(null);
     try {
-      setUploading(true);
-      setActionMessage({ type: 'info', text: `Uploading ${file.name}...` });
-      const res = await uploadDataset(file, uploadCategory, isSyntheticUpload);
-      setActionMessage({ type: 'success', text: `Uploaded ${file.name} successfully. Ready for validation.` });
+      const res = await uploadDataset(selectedFile, category, isSynthetic);
+      setSelectedFile(null);
+      setFeedback({
+        type: 'success',
+        text: `Staged "${res.file_name || selectedFile.name}" (${res.id}). Run validation to inspect coordinate bounds and schema quality.`,
+      });
       await fetchData();
-      // Auto-open preview
-      handleViewDetails(res.dataset_id);
+      if (res.id) setSelectedDatasetId(res.id);
     } catch (err) {
-      setActionMessage({ 
-        type: 'error', 
-        text: `Upload failed: ${err.response?.data?.detail || err.message}` 
+      setFeedback({
+        type: 'danger',
+        text:
+          err?.response?.data?.detail ||
+          'Upload requires a running local/cloud FastAPI ingestion service (static Edge deployment is read-only).',
       });
     } finally {
       setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleValidate = async (datasetId) => {
+  const handleValidate = async (id) => {
+    setActionBusy(true);
+    setFeedback(null);
     try {
-      setActionMessage({ type: 'info', text: 'Running validation, coordinate checks & duplicate detection...' });
-      const res = await validateDataset(datasetId);
-      setActionMessage({ 
-        type: 'success', 
-        text: `Validation completed: Quality score ${res.quality_scores?.overall_score}%. Status: ${res.status}` 
+      await validateDataset(id);
+      const detail = await getDatasetDetails(id);
+      setActiveDatasetDetail(detail);
+      await fetchData();
+      setFeedback({ type: 'success', text: `Validation checks completed for ${id}.` });
+    } catch (err) {
+      setFeedback({
+        type: 'danger',
+        text: err?.response?.data?.detail || 'Validation failed or backend service is read-only.',
       });
-      await fetchData();
-      handleViewDetails(datasetId);
-    } catch (err) {
-      setActionMessage({ type: 'error', text: `Validation failed: ${err.response?.data?.detail || err.message}` });
+    } finally {
+      setActionBusy(false);
     }
   };
 
-  const handleImport = async (datasetId) => {
+  const handleImport = async (id) => {
+    setActionBusy(true);
+    setFeedback(null);
     try {
-      setActionMessage({ type: 'info', text: 'Ingesting validated records into production database...' });
-      const res = await importDataset(datasetId);
-      setActionMessage({ type: 'success', text: res.message });
+      await importDataset(id);
+      const detail = await getDatasetDetails(id);
+      setActiveDatasetDetail(detail);
       await fetchData();
-      if (activeDatasetDetail?.id === datasetId) {
-        handleViewDetails(datasetId);
+      setFeedback({ type: 'success', text: `Imported validated records from ${id} into database.` });
+    } catch (err) {
+      setFeedback({
+        type: 'danger',
+        text: err?.response?.data?.detail || 'Database import requires live FastAPI backend.',
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleDelete = async (id) => {
+    setActionBusy(true);
+    setFeedback(null);
+    try {
+      await deleteDataset(id);
+      setSelectedDatasetId(null);
+      setActiveDatasetDetail(null);
+      await fetchData();
+      setFeedback({ type: 'success', text: `Removed staged batch ${id}.` });
+    } catch (err) {
+      setFeedback({
+        type: 'danger',
+        text: err?.response?.data?.detail || 'Deletion requires live FastAPI backend.',
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const fixtureCount = useMemo(
+    () => datasets.filter((d) => isHistoricalFixtureRow(d)).length,
+    [datasets]
+  );
+
+  const coreCount = useMemo(
+    () => datasets.length - fixtureCount,
+    [datasets, fixtureCount]
+  );
+
+  const filteredDatasets = useMemo(() => {
+    return datasets.filter((row) => {
+      if (hideTestFixtures && isHistoricalFixtureRow(row)) return false;
+      if (statusFilter !== 'ALL' && (row.status || '').toUpperCase() !== statusFilter) {
+        return false;
       }
-    } catch (err) {
-      setActionMessage({ type: 'error', text: `Import failed: ${err.response?.data?.detail || err.message}` });
-    }
+      if (searchTerm.trim()) {
+        const q = searchTerm.toLowerCase();
+        const hay = `${row.id || ''} ${row.file_name || ''} ${row.dataset_category || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [datasets, hideTestFixtures, statusFilter, searchTerm]);
+
+  const mapProvenanceType = (cls) => {
+    const val = (cls || '').toUpperCase();
+    if (val === 'OBSERVED') return 'OBSERVED';
+    if (val === 'OFFICIAL') return 'OFFICIAL';
+    if (val === 'MODELLED') return 'MODELLED';
+    if (val === 'SCENARIO') return 'SCENARIO';
+    if (val === 'PARTIALLY_VERIFIED' || val === 'UNVERIFIED') return 'PRELIMINARY';
+    return 'CALCULATED';
   };
 
-  const handleDelete = async (datasetId) => {
-    if (!window.confirm('Are you sure you want to delete this dataset?')) return;
-    try {
-      await deleteDataset(datasetId);
-      setActionMessage({ type: 'info', text: `Dataset ${datasetId} deleted.` });
-      if (activeDatasetDetail?.id === datasetId) setActiveDatasetDetail(null);
-      await fetchData();
-    } catch (err) {
-      setActionMessage({ type: 'error', text: `Delete failed: ${err.response?.data?.detail || err.message}` });
+  const getStatusBadgeStyle = (status) => {
+    const s = (status || '').toUpperCase();
+    if (s === 'IMPORTED' || s === 'VERIFIED' || s === 'COMPLIANT' || s === 'RESOLVED') {
+      return 'bg-gov-green/10 text-gov-green border-gov-green/30 dark:text-[#4AD2B3]';
     }
+    if (s === 'NEEDS_REVIEW' || s === 'PARTIALLY_VERIFIED' || s === 'DOCUMENTED_LIMITATION') {
+      return 'bg-gov-warning/10 text-[#94620D] border-gov-warning/40 dark:text-[#F0BF65]';
+    }
+    if (s === 'FAILED' || s === 'REJECTED') {
+      return 'bg-gov-danger/10 text-gov-danger border-gov-danger/30 dark:text-[#EE8787]';
+    }
+    return 'bg-gov-blue/10 text-gov-blue border-gov-blue/30 dark:text-[#7EC2EB]';
   };
 
-  const handleViewDetails = async (datasetId) => {
-    try {
-      const details = await getDatasetDetails(datasetId);
-      setActiveDatasetDetail(details);
-    } catch (err) {
-      console.error('Error fetching details:', err);
-    }
-  };
+  if (loading) {
+    return <LoadingSkeleton cards={4} showMap={false} message="Loading data governance register..." />;
+  }
 
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case 'IMPORTED':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#52765B]/15 text-[#86af8f] border border-[#52765B]/30 font-mono">IMPORTED</span>;
-      case 'VALIDATED':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-accent-teal/15 text-[#5fa3a0] border border-accent-teal/30 font-mono">VALIDATED</span>;
-      case 'NEEDS_REVIEW':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-accent-amber/15 text-accent-amber border border-accent-amber/30 font-mono">NEEDS REVIEW</span>;
-      case 'FAILED':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-accent-red/15 text-accent-red border border-accent-red/30 font-mono">FAILED</span>;
-      default:
-        return <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-navy-900 text-slate-300 border border-slate-700 font-mono">UPLOADED</span>;
-    }
-  };
+  if (error) {
+    return <ErrorState title="Governance Registry Unavailable" message={error} onRetry={fetchData} />;
+  }
+
+  const trustDatasets = trustRegister?.datasets || [];
+  const auditChecks = qualityAudit?.audit_checks || [];
+  const auditSummary = qualityAudit?.summary || {};
+  const qr = activeDatasetDetail?.quality_report || null;
+
+  // Normalize quality_report keys across live FastAPI shape and static api.js shape
+  const coordValidityScore = qr
+    ? qr.coordinate_validity ?? qr.spatial_score ?? qr.overall_score ?? null
+    : null;
+  const completenessScore = qr
+    ? qr.completeness ?? qr.completeness_score ?? null
+    : null;
+  const duplicateScoreOrRate = qr
+    ? qr.duplicate_rate != null
+      ? `${qr.duplicate_rate}% dup.`
+      : qr.duplicate_score != null
+        ? `${qr.duplicate_score}% clean`
+        : null
+    : null;
 
   return (
-    <div className="p-8 space-y-8 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-700/60">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-[#52765B]/15 text-[#86af8f] border border-[#52765B]/30 font-mono">
-              Module 1: Data Integration
-            </span>
-            <span className="text-xs text-slate-300 font-mono">PostgreSQL + PostGIS Ingestion Pipeline</span>
-          </div>
-          <h2 className="text-2xl font-bold tracking-tight text-white mt-1">
-            Data Management &amp; Import Pipeline
-          </h2>
-          <p className="text-sm text-slate-300 mt-1">
-            Upload custom datasets, inspect coordinate bounding checks, review duplicate candidates, and approve production database ingestion.
-          </p>
-        </div>
+    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-5">
+      <PageHeader
+        title="Data Pipeline & Authenticity Governance"
+        subtitle="Audit-grade dataset provenance register, schema/coordinate boundary checks, and CSV/GeoJSON ingestion pipeline enforcing strict epistemic separation."
+        sourceType="OFFICIAL"
+        scope="8 Audited Trust Datasets • 488,283 Monitored Records"
+        sourceLabel="MoRTH VAHAN 4, BEE EV Yatra, Census 2011, Survey of India, MSETCL"
+        freshness={trustRegister?.last_audited ? trustRegister.last_audited.slice(0, 10) : 'Nov 2026 Audit'}
+        actions={
+          <button
+            onClick={fetchData}
+            className="gov-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh Register</span>
+          </button>
+        }
+      />
 
-        <button 
-          onClick={fetchData} 
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-slate-200 border border-slate-700/60 text-xs transition-colors shadow-sm"
+      {/* KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          title="Catalogued Trust Sources"
+          value={trustDatasets.length || metrics?.total_datasets || '—'}
+          unit="datasets"
+          scope="SHA-256 checksum tracked"
+          subtitle={`${auditSummary?.verification_breakdown?.verified ?? 5} Verified • ${auditSummary?.verification_breakdown?.modelled ?? 2} Modelled • ${auditSummary?.verification_breakdown?.partially_verified ?? 1} Disclosed Proxy`}
+          icon={ShieldCheck}
+          sourceType="OFFICIAL"
+          sourceLabel="Trust Register"
+        />
+        <MetricCard
+          title="Monitored Record Count"
+          value={(auditSummary.total_records_monitored || 488283).toLocaleString()}
+          unit="rows"
+          scope="EV fleet, stations, census & grid"
+          subtitle={`${auditSummary.duplicate_records_resolved ?? 32} spatial station duplicates merged`}
+          icon={Database}
+          sourceType="OBSERVED"
+          sourceLabel="Audit Summary"
+        />
+        <MetricCard
+          title="Platform Data Health"
+          value={`${qualityAudit?.overall_platform_data_health ?? 95.8}%`}
+          scope="Weighted schema & completeness"
+          subtitle={`${auditSummary.missing_values_rate_pct ?? 0.14}% field missingness across core tables`}
+          icon={FileCheck2}
+          alertType="success"
+          sourceType="CALCULATED"
+          sourceLabel="Quality Audit"
+        />
+        <MetricCard
+          title="Spatial Bounds Violations"
+          value={auditSummary.invalid_coordinates_detected ?? 0}
+          unit="errors"
+          scope="Maharashtra WGS-84 Bounding Box"
+          subtitle="15.5°N–22.5°N, 72.5°E–81.0°E hard rejection"
+          icon={CheckCircle2}
+          alertType="success"
+          sourceType="CALCULATED"
+          sourceLabel="Spatial Validator"
+        />
+      </div>
+
+      {/* Sub-navigation Tabs */}
+      <div className="flex items-center gap-2 flex-wrap border-b border-line pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('trust')}
+          className={`px-3.5 py-2 rounded-md text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+            activeTab === 'trust'
+              ? 'bg-gov-blue text-white'
+              : 'bg-surface border border-line text-ink-secondary hover:text-ink hover:bg-surface-muted'
+          }`}
         >
-          <RefreshCw className={`w-3.5 h-3.5 text-accent-teal ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh Data</span>
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Trust & Provenance Register ({trustDatasets.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('audit')}
+          className={`px-3.5 py-2 rounded-md text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+            activeTab === 'audit'
+              ? 'bg-gov-blue text-white'
+              : 'bg-surface border border-line text-ink-secondary hover:text-ink hover:bg-surface-muted'
+          }`}
+        >
+          <FileCheck2 className="w-3.5 h-3.5" />
+          <span>Verification & Audit Checks ({auditChecks.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('pipeline')}
+          className={`px-3.5 py-2 rounded-md text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+            activeTab === 'pipeline'
+              ? 'bg-gov-blue text-white'
+              : 'bg-surface border border-line text-ink-secondary hover:text-ink hover:bg-surface-muted'
+          }`}
+        >
+          <UploadCloud className="w-3.5 h-3.5" />
+          <span>Ingestion Pipeline & Templates ({coreCount} Core)</span>
         </button>
       </div>
 
-      {/* Action Notification Banner */}
-      {actionMessage && (
-        <div className={`p-4 rounded-xl text-xs flex items-center justify-between border ${
-          actionMessage.type === 'error' ? 'bg-rose-950/40 border-rose-500/30 text-rose-300' :
-          actionMessage.type === 'success' ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300' :
-          'bg-cyan-950/40 border-cyan-500/30 text-cyan-300'
-        }`}>
-          <div className="flex items-center gap-2">
-            {actionMessage.type === 'error' ? <AlertCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-            <span>{actionMessage.text}</span>
+      {/* TAB 1: TRUST & PROVENANCE REGISTER */}
+      {activeTab === 'trust' && (
+        <section className="space-y-4">
+          <div className="gov-card p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-surface-muted">
+            <div className="text-xs text-ink-secondary">
+              <strong className="text-ink">Epistemic Standard:</strong>{' '}
+              {trustRegister?.audit_standard || 'IIT Bombay Techfest Strict Authenticity Protocol'} — every external dataset is tagged with organization, publication date, CRS, SHA-256 checksum, and disclosed known limitations.
+            </div>
+            <ProvenanceBadge type="OFFICIAL" compact />
           </div>
-          <button onClick={() => setActionMessage(null)} className="text-slate-400 hover:text-white">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+
+          <div className="gov-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="gov-table-head uppercase text-[10px] tracking-wider font-semibold">
+                  <tr>
+                    <th className="py-3 px-4">Dataset / Publisher</th>
+                    <th className="py-3 px-4">Classification</th>
+                    <th className="py-3 px-4">Coverage & CRS</th>
+                    <th className="py-3 px-4 text-right">Records</th>
+                    <th className="py-3 px-4 text-right">Quality</th>
+                    <th className="py-3 px-4">Freshness</th>
+                    <th className="py-3 px-4 text-right">Inspect</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {trustDatasets.map((ds) => (
+                    <tr
+                      key={ds.id}
+                      onClick={() => setSelectedProvenance(ds)}
+                      className="hover:bg-surface-muted cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-ink">{ds.name}</div>
+                        <div className="text-[11px] text-ink-secondary mt-0.5">
+                          {ds.source_organization}
+                        </div>
+                        <div className="text-[10px] font-mono text-ink-muted mt-0.5">
+                          ID: {ds.id} • {ds.version}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-col gap-1 items-start">
+                          <ProvenanceBadge type={mapProvenanceType(ds.data_classification)} compact />
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold ${getStatusBadgeStyle(ds.verification_status)}`}
+                          >
+                            {ds.verification_status}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="text-ink">{ds.geographic_coverage}</div>
+                        <div className="text-[10px] font-mono text-ink-muted mt-0.5">{ds.crs}</div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-ink">
+                        {typeof ds.record_count === 'number'
+                          ? ds.record_count.toLocaleString()
+                          : ds.record_count || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums">
+                        <span className="font-bold text-gov-green dark:text-[#4AD2B3]">
+                          {ds.quality_score != null ? `${ds.quality_score}%` : '—'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-ink-secondary">
+                        <div>Pub: {ds.publication_date || '—'}</div>
+                        <div className="text-ink-muted">Ext: {ds.extraction_date || '—'}</div>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedProvenance(ds);
+                          }}
+                          className="gov-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px]"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>Metadata</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       )}
 
-      {/* Overview KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/60">
-          <span className="text-[10px] font-mono uppercase text-slate-400">Total Uploaded</span>
-          <p className="text-xl font-bold font-mono text-white mt-1">{metrics.total_datasets}</p>
-        </div>
-        <div className="p-4 rounded-xl border border-cyan-500/30 bg-cyan-950/20">
-          <span className="text-[10px] font-mono uppercase text-cyan-400">Validated</span>
-          <p className="text-xl font-bold font-mono text-cyan-300 mt-1">{metrics.validated_count}</p>
-        </div>
-        <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-950/20">
-          <span className="text-[10px] font-mono uppercase text-emerald-400">Imported to DB</span>
-          <p className="text-xl font-bold font-mono text-emerald-300 mt-1">{metrics.imported_count}</p>
-        </div>
-        <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/20">
-          <span className="text-[10px] font-mono uppercase text-rose-400">Rejected / Failed</span>
-          <p className="text-xl font-bold font-mono text-rose-300 mt-1">{metrics.rejected_count}</p>
-        </div>
-        <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/60 col-span-2">
-          <span className="text-[10px] font-mono uppercase text-slate-400">Total Records Processed</span>
-          <p className="text-xl font-bold font-mono text-emerald-400 mt-1">
-            {metrics.total_records_processed.toLocaleString()} rows
-          </p>
-        </div>
-      </div>
-
-      {/* Data Quality & Integrity Audit Summary */}
-      {qualityAudit && (
-        <div className="p-5 rounded-2xl border border-slate-800 bg-slate-900/40 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
-            <div>
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Continuous Data Quality & Empirical Integrity Audit</span>
-              </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Automated auditing for schema completeness, coordinate bounds, deduplication, and utility disclosures.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-xs font-semibold">
-                Platform Data Health: {qualityAudit.overall_platform_data_health}%
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
-              <span className="text-[10px] uppercase font-mono text-slate-400">Records Monitored</span>
-              <p className="text-lg font-bold font-mono text-white mt-0.5">
-                {qualityAudit.summary.total_records_monitored.toLocaleString()}
-              </p>
-              <span className="text-[10px] text-emerald-400">100% Ingestion Tracked</span>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
-              <span className="text-[10px] uppercase font-mono text-slate-400">Missing Values Rate</span>
-              <p className="text-lg font-bold font-mono text-cyan-400 mt-0.5">
-                {qualityAudit.summary.missing_values_rate_pct}%
-              </p>
-              <span className="text-[10px] text-slate-400">Negligible Schema Gaps</span>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
-              <span className="text-[10px] uppercase font-mono text-slate-400">Coordinate Validity</span>
-              <p className="text-lg font-bold font-mono text-emerald-400 mt-0.5">
-                100.0%
-              </p>
-              <span className="text-[10px] text-slate-400">0 Out-of-Bounds Invocations</span>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
-              <span className="text-[10px] uppercase font-mono text-slate-400">Resolved Duplicates</span>
-              <p className="text-lg font-bold font-mono text-amber-400 mt-0.5">
-                {qualityAudit.summary.duplicate_records_resolved}
-              </p>
-              <span className="text-[10px] text-slate-400">&lt;100m Proximity Flagged</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-xs">
-            {qualityAudit.audit_checks?.map((chk) => (
-              <div key={chk.check_id} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-200">{chk.name}</span>
-                    <span className="text-[10px] font-mono text-slate-500">{chk.check_id}</span>
+      {/* TAB 2: QUALITY & AUDIT LOG */}
+      {activeTab === 'audit' && (
+        <section className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {auditChecks.map((chk) => (
+              <div
+                key={chk.check_id}
+                className="gov-card p-4 flex flex-col justify-between space-y-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-mono text-ink-muted uppercase">
+                        {chk.check_id}
+                      </span>
+                      <h3 className="text-sm font-bold text-ink">{chk.name}</h3>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold shrink-0 ${getStatusBadgeStyle(chk.status)}`}
+                    >
+                      {chk.status}
+                    </span>
                   </div>
-                  <p className="text-[11px] text-slate-400">{chk.remediation}</p>
+                  <p className="text-xs text-ink-secondary">
+                    <strong>Scope:</strong> {chk.scope}
+                  </p>
+                  {chk.bounding_box && (
+                    <p className="text-[11px] font-mono text-ink-muted bg-surface-muted px-2.5 py-1.5 rounded border border-line">
+                      {chk.bounding_box}
+                    </p>
+                  )}
+                  {chk.criteria && (
+                    <p className="text-[11px] font-mono text-ink-muted bg-surface-muted px-2.5 py-1.5 rounded border border-line">
+                      Criteria: {chk.criteria}
+                    </p>
+                  )}
                 </div>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                  chk.status === 'COMPLIANT' 
-                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' 
-                    : chk.status === 'RESOLVED' 
-                    ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/30' 
-                    : 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
-                }`}>
-                  {chk.status}
-                </span>
+
+                <div className="pt-2.5 border-t border-line flex items-center justify-between gap-3 text-[11px]">
+                  <span className="font-mono text-ink-secondary">
+                    Tested: <strong>{(chk.records_tested || 0).toLocaleString()}</strong> rows
+                  </span>
+                  <span className="font-mono text-ink-secondary">
+                    {chk.duplicates_flagged != null
+                      ? `Merged: ${chk.duplicates_flagged}`
+                      : `Violations / Notices: ${chk.violations ?? 0}`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-ink-secondary leading-relaxed">
+                  <strong>Action / Remediation:</strong> {chk.remediation}
+                </p>
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Authoritative Data Trust & Provenance Register */}
-      <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/40 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <FileCheck className="w-4 h-4 text-emerald-400" />
-              <span>Authoritative Data Trust & Provenance Register</span>
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Source organizations, publication gazettes, coordinate systems, and cryptographic integrity digests.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700 text-xs font-mono">
-              {trustRegister?.datasets?.length || 8} Registered Sources
-            </span>
-            <span className="px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-xs font-semibold">
-              Zero Synthetic Contamination
-            </span>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950/60 text-slate-400 font-semibold uppercase tracking-wider border-b border-slate-800">
-              <tr>
-                <th className="py-2.5 px-3">Dataset & ID</th>
-                <th className="py-2.5 px-3">Source Organization</th>
-                <th className="py-2.5 px-3">Coverage & CRS</th>
-                <th className="py-2.5 px-3 text-center">Class / Confidence</th>
-                <th className="py-2.5 px-3 text-right">Quality Score</th>
-                <th className="py-2.5 px-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60 text-slate-300">
-              {(trustRegister?.datasets || [
-                { id: 'DS-VAHAN-MH', name: 'VAHAN 4 EV Registration Census', source_organization: 'MoRTH, Government of India', geographic_coverage: 'Maharashtra (36 Districts)', crs: 'EPSG:4326', record_count: 484305, data_classification: 'OBSERVED', confidence_tier: 'Verified Official Record', quality_score: 98.6 },
-                { id: 'DS-BEE-EVYATRA', name: 'BEE EV Yatra Public Charging Station Database', source_organization: 'Bureau of Energy Efficiency (BEE)', geographic_coverage: 'Maharashtra Urban Hubs', crs: 'EPSG:4326', record_count: 3178, data_classification: 'OBSERVED', confidence_tier: 'Verified Official Record', quality_score: 94.2 },
-                { id: 'DS-CENSUS-2011', name: 'District Census Population & Urbanization Profile', source_organization: 'ORGI, Govt of India', geographic_coverage: '36 Districts', crs: 'EPSG:4326', record_count: 36, data_classification: 'OBSERVED', confidence_tier: 'Verified Official Record', quality_score: 96.0 },
-                { id: 'DS-MSRDC-SAMRUDDHI', name: 'Samruddhi Mahamarg Expressway Alignment Survey', source_organization: 'MSRDC', geographic_coverage: '701 km Expressway Corridor', crs: 'EPSG:32643 / 32644', record_count: 24, data_classification: 'OBSERVED', confidence_tier: 'Verified Infrastructure', quality_score: 97.8 },
-                { id: 'DS-MSETCL-GRID', name: 'MSETCL / MSEDCL Extra High Voltage Substation Register', source_organization: 'MSETCL & OSM Power', geographic_coverage: 'Maharashtra Grid', crs: 'EPSG:4326', record_count: 766, data_classification: 'OBSERVED', confidence_tier: 'Partially Verified Proxy', quality_score: 88.5 },
-                { id: 'DS-PMRDA-PUNE', name: 'Pune Urban Agglomeration Boundary', source_organization: 'PMC & PMRDA Planning', geographic_coverage: 'Pune Urban (516 km²)', crs: 'EPSG:32643', record_count: 1, data_classification: 'OBSERVED', confidence_tier: 'Verified Boundary', quality_score: 99.1 },
-                { id: 'DS-MOP-NORMS', name: 'Ministry of Power Charging Guidelines 2024', source_organization: 'Ministry of Power, GoI', geographic_coverage: 'National Norms', crs: 'N/A', record_count: 4, data_classification: 'MODELLED', confidence_tier: 'Regulatory Benchmark', quality_score: 100.0 },
-                { id: 'DS-MCDA-CANDIDATES', name: 'MCDA Siting Candidate Locations Register', source_organization: 'Team SuperNova Analytics', geographic_coverage: 'High-Demand Nodes', crs: 'EPSG:4326', record_count: 23, data_classification: 'MODELLED', confidence_tier: 'Modelled Candidate', quality_score: 93.5 }
-              ]).map((ds) => (
-                <tr key={ds.id} className="hover:bg-slate-800/30 transition-colors">
-                  <td className="py-2.5 px-3">
-                    <div className="font-semibold text-white">{ds.name}</div>
-                    <div className="font-mono text-[10px] text-slate-500">{ds.id}</div>
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-300">
-                    <div>{ds.source_organization}</div>
-                    {ds.source_url && (
-                      <a 
-                        href={ds.source_url} 
-                        target="_blank" 
-                        rel="noreferrer" 
-                        className="text-[10px] text-cyan-400 hover:underline flex items-center gap-1 mt-0.5"
-                      >
-                        <span>Official Source Link</span>
-                        <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-400">
-                    <div>{ds.geographic_coverage}</div>
-                    <div className="font-mono text-[10px] text-slate-500">{ds.crs}</div>
-                  </td>
-                  <td className="py-2.5 px-3 text-center">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      ds.confidence_tier?.includes('Verified') 
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
-                        : ds.confidence_tier?.includes('Partially')
-                        ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                        : 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20'
-                    }`}>
-                      {ds.confidence_tier}
-                    </span>
-                    <div className="text-[10px] font-mono text-slate-500 mt-0.5">{ds.data_classification}</div>
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <span className="font-mono font-bold text-emerald-400">{ds.quality_score}%</span>
-                    <div className="text-[10px] text-slate-500">{ds.record_count?.toLocaleString()} recs</div>
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <button
-                      onClick={() => setSelectedProvenance(ds)}
-                      className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium inline-flex items-center gap-1 border border-slate-700 transition-colors"
-                    >
-                      <Info className="w-3 h-3 text-cyan-400" />
-                      <span>Inspect</span>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Provenance Inspection Modal / Drawer */}
-      {selectedProvenance && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5">
-            <div className="flex items-start justify-between border-b border-slate-800 pb-4">
-              <div>
-                <span className="text-[10px] font-mono uppercase text-cyan-400 tracking-wider">Authoritative Provenance Audit</span>
-                <h3 className="text-lg font-bold text-white mt-0.5">{selectedProvenance.name}</h3>
-                <p className="text-xs text-slate-400 font-mono mt-0.5">ID: {selectedProvenance.id} • Version: {selectedProvenance.version || 'v2024.1'}</p>
-              </div>
-              <button 
-                onClick={() => setSelectedProvenance(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Core Metadata Grid */}
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-slate-500 font-mono text-[10px] uppercase">Source Organization</span>
-                <p className="font-semibold text-slate-200 mt-0.5">{selectedProvenance.source_organization}</p>
-                {selectedProvenance.source_url && (
-                  <a 
-                    href={selectedProvenance.source_url} 
-                    target="_blank" 
-                    rel="noreferrer" 
-                    className="text-cyan-400 hover:underline flex items-center gap-1 mt-1 font-mono text-[11px]"
-                  >
-                    <span>View Official Portal</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-slate-500 font-mono text-[10px] uppercase">Geographic Coverage & CRS</span>
-                <p className="font-semibold text-slate-200 mt-0.5">{selectedProvenance.geographic_coverage}</p>
-                <p className="font-mono text-cyan-400 text-[11px] mt-1">{selectedProvenance.crs}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-slate-500 font-mono text-[10px] uppercase">Verification Tier & Classification</span>
-                <div className="flex items-center gap-2 mt-1">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                    {selectedProvenance.confidence_tier}
-                  </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300">
-                    {selectedProvenance.data_classification}
-                  </span>
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-slate-500 font-mono text-[10px] uppercase">Record Count & Timestamps</span>
-                <p className="font-semibold text-emerald-400 mt-0.5">{selectedProvenance.record_count?.toLocaleString()} records</p>
-                <p className="text-slate-400 text-[11px] mt-1">Extracted: {selectedProvenance.extraction_date || '2024-10-15'}</p>
-              </div>
-            </div>
-
-            {/* Quality Score & Methodology */}
-            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">Data Quality Score & Verification Formula</span>
-                <span className="font-mono font-bold text-emerald-400 text-sm">{selectedProvenance.quality_score}%</span>
-              </div>
-              <p className="text-xs text-slate-400 leading-relaxed font-mono text-[11px] bg-slate-900 p-2.5 rounded border border-slate-800">
-                {selectedProvenance.quality_methodology || 'Score = 0.40 * Coordinate Precision + 0.35 * Completeness + 0.25 * Schema Conformance'}
-              </p>
-            </div>
-
-            {/* Cryptographic Checksum */}
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono uppercase text-slate-500">Cryptographic Digest (SHA-256)</span>
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(selectedProvenance.file_checksum || 'sha256:verified');
-                    setCopiedHash(true);
-                    setTimeout(() => setCopiedHash(false), 2000);
-                  }}
-                  className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1 font-mono"
-                >
-                  {copiedHash ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  <span>{copiedHash ? 'Copied!' : 'Copy SHA-256'}</span>
-                </button>
-              </div>
-              <p className="font-mono text-xs text-cyan-300 break-all select-all">
-                {selectedProvenance.file_checksum || 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
-              </p>
-            </div>
-
-            {/* Documented Known Limitations */}
-            <div className="p-4 rounded-xl bg-amber-950/20 border border-amber-500/30 space-y-1.5">
-              <span className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4" />
-                <span>Documented Limitations & Assumptions</span>
-              </span>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                {selectedProvenance.known_limitations || 'Data is verified against official state releases. Boundary aggregations reflect official census jurisdictions.'}
-              </p>
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => setSelectedProvenance(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition-colors"
-              >
-                Close Provenance Audit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Upload Section */}
-      <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/40 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <UploadCloud className="w-4 h-4 text-emerald-400" />
-              <span>Ingest New Dataset File</span>
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Supported: <strong>CSV, XLSX, XLS, GeoJSON</strong>. Staged in isolation prior to verification.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={uploadCategory}
-              onChange={(e) => setUploadCategory(e.target.value)}
-              className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
-            >
-              <option value="charging_stations">Charging Stations Layer</option>
-              <option value="ev_registrations">EV Registrations (VAHAN)</option>
-              <option value="connectors">EVSE & Connectors</option>
-              <option value="candidate_locations">Candidate Siting Locations</option>
-            </select>
-
-            <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isSyntheticUpload}
-                onChange={(e) => setIsSyntheticUpload(e.target.checked)}
-                className="rounded border-slate-800 bg-slate-950 text-emerald-500 focus:ring-0"
-              />
-              <span>Mark as Demonstration Mock</span>
-            </label>
-          </div>
-        </div>
-
-        {/* Drag and Drop Zone */}
-        <div 
-          onClick={() => fileInputRef.current?.click()}
-          className="p-8 border-2 border-dashed border-slate-800 hover:border-emerald-500/50 bg-slate-950/40 rounded-xl flex flex-col items-center justify-center cursor-pointer transition-all group"
-        >
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileUpload}
-            accept=".csv,.xlsx,.xls,.geojson,.json"
-            className="hidden"
-          />
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-2 group-hover:scale-105 transition-transform">
-            <UploadCloud className="w-6 h-6" />
-          </div>
-          <p className="text-xs font-semibold text-slate-200">
-            {uploading ? 'Processing File...' : 'Click or Drag & Drop Dataset File Here'}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1">
-            Schema headers are automatically mapped, stripped, and checked against India bounding box.
-          </p>
-        </div>
-      </div>
-
-      {/* Datasets Table */}
-      <div className="space-y-3">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Database className="w-4 h-4 text-cyan-400" />
-          <span>Uploaded Datasets & Staging Registry</span>
-        </h3>
-
-        <div className="border border-slate-800 rounded-xl overflow-hidden bg-slate-900/30">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 text-slate-400 font-mono uppercase text-[10px] border-b border-slate-800">
-                <tr>
-                  <th className="py-3 px-4">Dataset ID / File</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Format</th>
-                  <th className="py-3 px-4 text-right">Rows</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-center">Quality Score</th>
-                  <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800 text-slate-300">
-                {datasets.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-slate-500">
-                      No datasets staged yet. Upload a dataset or download templates below.
-                    </td>
-                  </tr>
-                ) : (
-                  datasets.map((d) => (
-                    <tr key={d.id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3 px-4 font-mono font-medium text-white">
-                        <div>{d.file_name}</div>
-                        <div className="text-[10px] text-slate-500">{d.id}</div>
-                      </td>
-                      <td className="py-3 px-4 text-slate-400">{d.dataset_category}</td>
-                      <td className="py-3 px-4 font-mono text-[11px] uppercase">{d.file_format}</td>
-                      <td className="py-3 px-4 text-right font-mono">{d.total_rows_read}</td>
-                      <td className="py-3 px-4">{getStatusBadge(d.status)}</td>
-                      <td className="py-3 px-4 text-center font-mono">
-                        {d.quality_score !== null ? (
-                          <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                            d.quality_score >= 80 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
-                            d.quality_score >= 50 ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
-                            'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                          }`}>
-                            {d.quality_score}%
-                          </span>
-                        ) : (
-                          <span className="text-slate-600">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        {d.is_synthetic ? (
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">MOCK</span>
-                        ) : (
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">REAL</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Preview Details */}
-                          <button
-                            onClick={() => handleViewDetails(d.id)}
-                            title="Preview Records & Report"
-                            className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Validate Action */}
-                          {d.status === 'UPLOADED' && (
-                            <button
-                              onClick={() => handleValidate(d.id)}
-                              title="Run Validation Engine"
-                              className="px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-medium flex items-center gap-1 transition-colors"
-                            >
-                              <Play className="w-3 h-3 fill-white" />
-                              <span>Validate</span>
-                            </button>
-                          )}
-
-                          {/* Approve & Import Action */}
-                          {(d.status === 'VALIDATED' || d.status === 'NEEDS_REVIEW') && (
-                            <button
-                              onClick={() => handleImport(d.id)}
-                              title="Approve & Import to PostgreSQL"
-                              className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium flex items-center gap-1 transition-colors"
-                            >
-                              <Check className="w-3 h-3" />
-                              <span>Import</span>
-                            </button>
-                          )}
-
-                          {/* Delete Action */}
-                          <button
-                            onClick={() => handleDelete(d.id)}
-                            title="Delete Staged Dataset"
-                            className="p-1.5 rounded hover:bg-slate-800 text-slate-500 hover:text-rose-400 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {/* Detailed Preview & Validation Report Drawer */}
-      {activeDatasetDetail && (
-        <div className="p-6 rounded-2xl border border-slate-700 bg-slate-900/90 backdrop-blur-md space-y-6">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-            <div>
-              <div className="flex items-center gap-2">
-                <FileCheck className="w-4 h-4 text-emerald-400" />
-                <h3 className="text-base font-bold text-white">
-                  Dataset Inspection & Validation Report: {activeDatasetDetail.file_name}
-                </h3>
-              </div>
-              <p className="text-xs text-slate-400 font-mono mt-0.5">
-                ID: {activeDatasetDetail.id} • Category: {activeDatasetDetail.dataset_category} • Status: {activeDatasetDetail.status}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {(activeDatasetDetail.status === 'VALIDATED' || activeDatasetDetail.status === 'NEEDS_REVIEW') && (
-                <button
-                  onClick={() => handleImport(activeDatasetDetail.id)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-emerald-600/20"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Approve & Ingest to Production DB</span>
-                </button>
+      {/* TAB 3: INGESTION PIPELINE & HISTORY */}
+      {activeTab === 'pipeline' && (
+        <section className="space-y-5">
+          {/* Runtime Mode Banner */}
+          <div
+            className={`gov-card p-3.5 flex items-start gap-3 border-l-4 ${
+              backendLive ? 'border-l-gov-green' : 'border-l-gov-warning'
+            }`}
+          >
+            {backendLive ? (
+              <CheckCircle2 className="w-4 h-4 text-gov-green shrink-0 mt-0.5" />
+            ) : (
+              <Lock className="w-4 h-4 text-[#A57016] dark:text-[#F0BF65] shrink-0 mt-0.5" />
+            )}
+            <div className="text-xs text-ink-secondary leading-relaxed">
+              {backendLive ? (
+                <>
+                  <strong className="text-ink">Live FastAPI Ingestion Backend Connected:</strong> CSV,
+                  XLSX, and GeoJSON files uploaded here are staged, schema-checked, bounding-box
+                  validated, and imported into SQLite.
+                </>
+              ) : (
+                <>
+                  <strong className="text-ink">Static Edge Archive Mode (Read-Only):</strong>{' '}
+                  Interactive inspection of pre-audited core imports and schema CSV template
+                  downloads remain active. Live file upload/mutation mutations require the FastAPI
+                  service at <code className="font-mono">http://127.0.0.1:8000</code>.
+                </>
               )}
+            </div>
+          </div>
+
+          {feedback && (
+            <div
+              className={`gov-card p-3 border-l-4 flex items-center justify-between gap-2 text-xs ${
+                feedback.type === 'success'
+                  ? 'border-l-gov-green text-ink'
+                  : 'border-l-gov-danger text-ink'
+              }`}
+            >
+              <span>{feedback.text}</span>
               <button
-                onClick={() => setActiveDatasetDetail(null)}
-                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white"
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="text-ink-muted hover:text-ink"
+                aria-label="Dismiss notification"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-          </div>
-
-          {/* Quality Score Metrics Breakdown */}
-          {activeDatasetDetail.quality_report ? (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-950 border border-slate-800">
-              <div>
-                <span className="text-[10px] uppercase font-mono text-slate-500">Overall Quality Score</span>
-                <p className="text-2xl font-bold font-mono text-emerald-400">
-                  {activeDatasetDetail.quality_report.overall_score}%
-                </p>
-                <p className="text-[10px] text-slate-500 mt-0.5">Weighted Confidence Rating</p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-mono text-slate-500">Coordinate Validity</span>
-                <p className="text-xl font-bold font-mono text-white">
-                  {activeDatasetDetail.quality_report.coordinate_validity}%
-                </p>
-                <p className="text-[10px] text-slate-500 mt-0.5">Inside Lat 6-38°, Lon 68-98°</p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-mono text-slate-500">Completeness</span>
-                <p className="text-xl font-bold font-mono text-white">
-                  {activeDatasetDetail.quality_report.completeness}%
-                </p>
-                <p className="text-[10px] text-slate-500 mt-0.5">Non-null required columns</p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-mono text-slate-500">Duplicate Candidates</span>
-                <p className="text-xl font-bold font-mono text-amber-400">
-                  {activeDatasetDetail.quality_report.duplicate_rate}%
-                </p>
-                <p className="text-[10px] text-slate-500 mt-0.5">&lt;100m proximity matches</p>
-              </div>
-            </div>
-          ) : (
-            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-              <span className="text-xs text-slate-400">Validation has not been executed on this staged dataset yet.</span>
-              <button
-                onClick={() => handleValidate(activeDatasetDetail.id)}
-                className="px-3 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium flex items-center gap-1.5"
-              >
-                <Play className="w-3.5 h-3.5 fill-white" />
-                <span>Run Validation Engine</span>
-              </button>
-            </div>
           )}
 
-          {/* Sample Rows Preview Table */}
-          {activeDatasetDetail.preview_data?.sample_rows?.length > 0 && (
-            <div className="space-y-2">
-              <span className="text-xs font-semibold text-slate-300">Staged Records Sample Preview</span>
-              <div className="border border-slate-800 rounded-lg overflow-x-auto max-h-56 bg-slate-950">
-                <table className="w-full text-left text-[11px] font-mono">
-                  <thead className="bg-slate-900 text-slate-400 border-b border-slate-800 sticky top-0">
-                    <tr>
-                      {activeDatasetDetail.preview_data.columns.map((c, i) => (
-                        <th key={i} className="py-2 px-3 whitespace-nowrap">{c}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-850 text-slate-300">
-                    {activeDatasetDetail.preview_data.sample_rows.map((row, r_idx) => (
-                      <tr key={r_idx} className="hover:bg-slate-900/60">
-                        {activeDatasetDetail.preview_data.columns.map((col, c_idx) => (
-                          <td key={c_idx} className="py-1.5 px-3 whitespace-nowrap">
-                            {row[col] === null ? <span className="text-slate-600">NULL</span> : String(row[col])}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {/* Top Grid: Downloadable Templates + Upload Box */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-5 gov-card p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
+                  Official Ingestion CSV Templates
+                </h3>
+                <FileSpreadsheet className="w-4 h-4 text-gov-blue" />
               </div>
-            </div>
-          )}
-
-          {/* Duplicate Candidates Flagged (if any) */}
-          {activeDatasetDetail.quality_report?.issues_summary?.duplicate_candidates?.length > 0 && (
-            <div className="space-y-2">
-              <span className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Detected Duplicate Candidates (&lt;100m proximity) — Review Only (Not Auto-Merged)</span>
-              </span>
-              <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                {activeDatasetDetail.quality_report.issues_summary.duplicate_candidates.map((dup, idx) => (
-                  <div key={idx} className="p-2.5 rounded bg-slate-950 border border-amber-500/20 text-xs flex items-center justify-between">
-                    <div>
-                      <span className="text-amber-300 font-medium">
-                        {dup.type === 'INTRA_DATASET_DUPLICATE' ? `Rows #${dup.row_a} & #${dup.row_b}: ` : `Row #${dup.uploaded_row} vs DB: `}
-                      </span>
-                      <span className="text-slate-300">{dup.name_a || dup.uploaded_name} ↔ {dup.name_b || dup.existing_name}</span>
+              <p className="text-xs text-ink-secondary">
+                Download strict schema headers validated by the backend spatial importer.
+              </p>
+              <div className="space-y-2">
+                {CATEGORIES.map((cat) => (
+                  <a
+                    key={cat.value}
+                    href={cat.templateHref}
+                    download={cat.templateFile}
+                    className="flex items-center justify-between p-2.5 rounded border border-line bg-surface-muted hover:border-gov-interactive transition-colors text-xs"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="font-semibold text-ink truncate">{cat.label}</div>
+                      <div className="text-[10px] font-mono text-ink-muted truncate">
+                        {cat.templateFile}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3 font-mono text-[11px]">
-                      <span className="text-cyan-400">Distance: {dup.distance_meters}m</span>
-                      <span className="text-emerald-400">Similarity: {dup.name_similarity_pct}%</span>
-                    </div>
-                  </div>
+                    <Download className="w-3.5 h-3.5 text-gov-blue shrink-0" />
+                  </a>
                 ))}
               </div>
             </div>
-          )}
-        </div>
+
+            <form onSubmit={handleUpload} className="lg:col-span-7 gov-card p-4 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
+                  Stage New Dataset for Validation
+                </h3>
+                <span className="text-[10px] font-mono text-ink-muted">
+                  {backendLive ? 'POST /api/v1/datasets/upload' : 'Requires FastAPI'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-ink-secondary">
+                    Dataset Schema Category
+                  </span>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="gov-input w-full px-3 py-1.5 text-xs"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-ink-secondary">
+                    Data Provenance Flag
+                  </span>
+                  <div className="flex items-center gap-2 h-8 px-2.5 rounded border border-line bg-surface-muted">
+                    <input
+                      id="synthetic-toggle"
+                      type="checkbox"
+                      checked={isSynthetic}
+                      onChange={(e) => setIsSynthetic(e.target.checked)}
+                      className="rounded border-line-strong text-gov-blue"
+                    />
+                    <span className="text-xs text-ink-secondary">
+                      Mark as Synthetic Stress-Test Fixture
+                    </span>
+                  </div>
+                </label>
+              </div>
+
+              <label className="block border border-dashed border-line-strong rounded-md p-4 text-center bg-surface-muted hover:border-gov-interactive cursor-pointer transition-colors">
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.xls,.geojson,.json"
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                  className="hidden"
+                />
+                <UploadCloud className="w-6 h-6 text-gov-blue mx-auto mb-1.5" />
+                <div className="text-xs font-semibold text-ink">
+                  {selectedFile ? selectedFile.name : 'Click to attach .csv, .xlsx, or .geojson'}
+                </div>
+                <div className="text-[10px] text-ink-muted mt-0.5">
+                  Checked for CRS bounds, schema compliance, and Haversine duplicates (&lt;100 m)
+                </div>
+              </label>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="submit"
+                  disabled={!selectedFile || uploading || !backendLive}
+                  title={
+                    !backendLive
+                      ? 'Disabled in Static Edge Mode — start FastAPI locally to upload datasets'
+                      : 'Upload and stage file'
+                  }
+                  className="gov-btn-primary px-4 py-1.5 text-xs disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{uploading ? 'Staging...' : 'Stage Dataset'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Pipeline History + Inspector Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-7 gov-card overflow-hidden flex flex-col">
+              <div className="p-3.5 border-b border-line flex flex-wrap items-center justify-between gap-2 bg-surface-muted">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setHideTestFixtures((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors ${
+                      hideTestFixtures
+                        ? 'bg-gov-blue text-white border-gov-blue'
+                        : 'bg-surface text-ink-secondary border-line'
+                    }`}
+                  >
+                    <Filter className="w-3 h-3" />
+                    <span>
+                      {hideTestFixtures
+                        ? `Core Verified Imports (${coreCount} shown • ${fixtureCount} test fixtures hidden)`
+                        : `Showing All Batches (${datasets.length})`}
+                    </span>
+                  </button>
+
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    aria-label="Filter by pipeline status"
+                    className="gov-input px-2 py-1 text-[11px]"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="IMPORTED">IMPORTED</option>
+                    <option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
+                    <option value="FAILED">FAILED</option>
+                    <option value="UPLOADED">UPLOADED</option>
+                  </select>
+                </div>
+
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Filter filename or batch ID..."
+                  className="gov-input px-2.5 py-1 text-[11px] w-48 max-w-full"
+                />
+              </div>
+
+              {filteredDatasets.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState
+                    title="No staged dataset batches match"
+                    description="Adjust status filters or toggle test fixture visibility."
+                  />
+                </div>
+              ) : (
+                <div className="overflow-x-auto max-h-[420px]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="gov-table-head uppercase text-[10px] font-semibold sticky top-0">
+                      <tr>
+                        <th className="py-2.5 px-3">Batch File</th>
+                        <th className="py-2.5 px-3">Category</th>
+                        <th className="py-2.5 px-3 text-right">Rows</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3 text-right">Score</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {filteredDatasets.map((row) => {
+                        const isSelected = selectedDatasetId === row.id;
+                        return (
+                          <tr
+                            key={row.id}
+                            onClick={() => setSelectedDatasetId(row.id)}
+                            className={`cursor-pointer transition-colors ${
+                              isSelected ? 'bg-gov-blue/10' : 'hover:bg-surface-muted'
+                            }`}
+                          >
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold text-ink truncate max-w-[200px]">
+                                {row.file_name}
+                              </div>
+                              <div className="text-[10px] font-mono text-ink-muted">{row.id}</div>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-ink-secondary">
+                              {row.dataset_category}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink">
+                              {row.valid_rows_imported ?? 0}/{row.total_rows_read ?? 0}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold ${getStatusBadgeStyle(row.status)}`}
+                              >
+                                {row.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-ink">
+                              {row.quality_score != null ? `${row.quality_score}%` : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Quality Inspector Pane */}
+            <div className="lg:col-span-5 gov-card p-4 space-y-4">
+              {!activeDatasetDetail ? (
+                <EmptyState
+                  title="Select a dataset batch"
+                  description="Click any row in the pipeline table to inspect validation scores and schema details."
+                />
+              ) : (
+                <>
+                  <div className="flex items-start justify-between gap-2 border-b border-line pb-3">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-mono text-ink-muted uppercase">
+                        Batch Inspector
+                      </span>
+                      <h4 className="text-sm font-bold text-ink truncate">
+                        {activeDatasetDetail.file_name}
+                      </h4>
+                      <div className="text-[11px] font-mono text-ink-secondary">
+                        {activeDatasetDetail.id} • {activeDatasetDetail.dataset_category}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold shrink-0 ${getStatusBadgeStyle(activeDatasetDetail.status)}`}
+                    >
+                      {activeDatasetDetail.status}
+                    </span>
+                  </div>
+
+                  {qr ? (
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="gov-card-muted p-2.5">
+                        <div className="text-[10px] font-mono text-ink-muted">Overall</div>
+                        <div className="text-base font-bold font-mono text-ink">
+                          {qr.overall_score != null ? `${qr.overall_score}%` : '—'}
+                        </div>
+                      </div>
+                      <div className="gov-card-muted p-2.5">
+                        <div className="text-[10px] font-mono text-ink-muted">Spatial</div>
+                        <div className="text-base font-bold font-mono text-gov-green dark:text-[#4AD2B3]">
+                          {coordValidityScore != null ? `${coordValidityScore}%` : '—'}
+                        </div>
+                      </div>
+                      <div className="gov-card-muted p-2.5">
+                        <div className="text-[10px] font-mono text-ink-muted">Completeness</div>
+                        <div className="text-base font-bold font-mono text-gov-blue dark:text-[#7EC2EB]">
+                          {completenessScore != null ? `${completenessScore}%` : duplicateScoreOrRate || '—'}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="gov-card-muted p-3 text-xs text-ink-secondary space-y-1">
+                    <div>
+                      <strong>Origin Mode:</strong>{' '}
+                      {activeDatasetDetail.is_synthetic ? 'Synthetic Test Batch' : 'Authentic Data Source'}
+                    </div>
+                    <div>
+                      <strong>Rows Imported / Read:</strong>{' '}
+                      <span className="font-mono">
+                        {activeDatasetDetail.valid_rows_imported ?? 0} /{' '}
+                        {activeDatasetDetail.total_rows_read ?? 0}
+                      </span>
+                    </div>
+                    {activeDatasetDetail.is_static_summary && (
+                      <div className="text-[11px] text-ink-muted pt-1">
+                        Pre-validated summary archived in static deployment; sample cell inspection runs when attached to local FastAPI SQLite storage.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Row Actions */}
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-line">
+                    <button
+                      type="button"
+                      disabled={!backendLive || actionBusy}
+                      onClick={() => handleValidate(activeDatasetDetail.id)}
+                      className="gov-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>Run Validation</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!backendLive || actionBusy}
+                      onClick={() => handleImport(activeDatasetDetail.id)}
+                      className="gov-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Commit Import</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!backendLive || actionBusy}
+                      onClick={() => handleDelete(activeDatasetDetail.id)}
+                      className="ml-auto gov-btn-secondary text-gov-danger border-gov-danger/30 inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
       )}
 
-      {/* Downloadable Standard Templates */}
-      <div className="pt-4 border-t border-slate-800 space-y-3">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Download className="w-4 h-4 text-emerald-400" />
-          <span>Download Standardized CSV Templates</span>
-        </h3>
-        <p className="text-xs text-slate-400">
-          Use these templates to prepare real-world VAHAN or CPO datasets for 1-click ingestion.
-        </p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {templates.map((tpl, i) => (
-            <div key={i} className="p-4 rounded-xl border border-slate-800 bg-slate-900/40 flex flex-col justify-between">
+      {/* Provenance Detail Modal */}
+      {selectedProvenance && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="provenance-modal-title"
+          onClick={() => setSelectedProvenance(null)}
+        >
+          <div
+            className="gov-card w-full max-w-2xl max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
               <div>
-                <div className="flex items-center gap-2 text-emerald-400 mb-2">
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span className="text-xs font-semibold text-slate-200">{tpl.name}</span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] font-mono text-ink-muted uppercase">
+                    {selectedProvenance.id} • {selectedProvenance.version}
+                  </span>
+                  <ProvenanceBadge
+                    type={mapProvenanceType(selectedProvenance.data_classification)}
+                    compact
+                  />
                 </div>
-                <p className="text-[11px] text-slate-400">{tpl.desc}</p>
+                <h3 id="provenance-modal-title" className="text-base font-bold text-ink mt-1">
+                  {selectedProvenance.name}
+                </h3>
+                <p className="text-xs text-ink-secondary">{selectedProvenance.source_organization}</p>
               </div>
-              <a
-                href={`/data/templates/${tpl.file}`}
-                download
-                className="mt-4 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors"
+              <button
+                type="button"
+                onClick={() => setSelectedProvenance(null)}
+                className="p-1 rounded hover:bg-surface-muted text-ink-muted hover:text-ink"
+                aria-label="Close modal"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download .csv</span>
-              </a>
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          ))}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="gov-card-muted p-3 space-y-1">
+                <div className="text-[10px] font-mono text-ink-muted uppercase">
+                  Spatial Reference (CRS)
+                </div>
+                <div className="font-semibold text-ink font-mono">{selectedProvenance.crs}</div>
+              </div>
+              <div className="gov-card-muted p-3 space-y-1">
+                <div className="text-[10px] font-mono text-ink-muted uppercase">
+                  Confidence Tier
+                </div>
+                <div className="font-semibold text-ink">{selectedProvenance.confidence_tier}</div>
+              </div>
+              <div className="gov-card-muted p-3 space-y-1">
+                <div className="text-[10px] font-mono text-ink-muted uppercase">
+                  Publication / Extraction Date
+                </div>
+                <div className="font-mono text-ink">
+                  {selectedProvenance.publication_date || '—'} →{' '}
+                  {selectedProvenance.extraction_date || '—'}
+                </div>
+              </div>
+              <div className="gov-card-muted p-3 space-y-1">
+                <div className="text-[10px] font-mono text-ink-muted uppercase">
+                  Quality Index Formula
+                </div>
+                <div className="font-bold text-gov-green dark:text-[#4AD2B3]">
+                  {selectedProvenance.quality_score}% Verified Composite
+                </div>
+              </div>
+            </div>
+
+            {selectedProvenance.quality_methodology && (
+              <div className="gov-card-muted p-3 space-y-1 text-xs">
+                <div className="text-[10px] font-mono text-ink-muted uppercase">
+                  Scoring Breakdown
+                </div>
+                <div className="font-mono text-[11px] text-ink-secondary">
+                  {selectedProvenance.quality_methodology}
+                </div>
+              </div>
+            )}
+
+            {selectedProvenance.file_checksum && (
+              <div className="gov-card-muted p-3 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono text-ink-muted uppercase">
+                    SHA-256 Digest
+                  </div>
+                  <div className="font-mono text-[11px] text-ink truncate">
+                    {selectedProvenance.file_checksum}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyChecksum(selectedProvenance.id, selectedProvenance.file_checksum)
+                  }
+                  className="gov-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 shrink-0"
+                >
+                  {copiedId === selectedProvenance.id ? (
+                    <Check className="w-3 h-3 text-gov-green" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  <span>{copiedId === selectedProvenance.id ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="gov-card-muted p-3 border-l-4 border-l-gov-warning space-y-1 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-ink">
+                <AlertTriangle className="w-3.5 h-3.5 text-gov-warning" />
+                <span>Documented Methodological Limitations</span>
+              </div>
+              <p className="text-ink-secondary leading-relaxed">
+                {selectedProvenance.known_limitations || 'No unresolved limitations noted.'}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-line">
+              {selectedProvenance.source_url ? (
+                <a
+                  href={selectedProvenance.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-gov-blue hover:text-gov-interactive"
+                >
+                  <span>Visit Official Source Portal</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              ) : (
+                <span className="text-xs text-ink-muted">Internal Audited Layer</span>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedProvenance(null)}
+                className="gov-btn-primary px-3.5 py-1.5 text-xs"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

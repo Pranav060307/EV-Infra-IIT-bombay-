@@ -1,41 +1,43 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  Zap, 
-  Navigation, 
-  Mountain, 
-  Thermometer, 
-  Gauge, 
-  Clock, 
-  AlertTriangle, 
-  ShieldCheck, 
-  BatteryCharging, 
+import {
+  Navigation,
+  Mountain,
+  Thermometer,
+  Gauge,
+  Clock,
+  AlertTriangle,
+  ShieldCheck,
+  BatteryCharging,
   ArrowRight,
   TrendingUp,
-  Info,
-  Car,
-  Truck,
-  RotateCcw
+  RotateCcw,
 } from 'lucide-react';
-import { 
-  ResponsiveContainer, 
-  ComposedChart, 
-  Line, 
-  Area, 
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  CartesianGrid, 
+import {
+  ResponsiveContainer,
+  ComposedChart,
+  Line,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
   ReferenceLine,
-  Legend 
 } from 'recharts';
-import { 
-  simulateTripEnergy, 
-  VEHICLE_MODELS, 
-  CORRIDOR_PROFILES 
+import {
+  simulateTripEnergy,
+  VEHICLE_MODELS,
+  CORRIDOR_PROFILES,
 } from '../services/simulationEngine';
+import PageHeader from '../components/common/PageHeader';
+import MetricCard from '../components/common/MetricCard';
+import ProvenanceBadge from '../components/common/ProvenanceBadge';
+import { useTheme } from '../context/ThemeContext';
+import { getChartTokens } from '../theme/tokens';
 
 export const HighwayRouteSimulatorPage = () => {
-  // Simulation Parameter States
+  const { isDark } = useTheme();
+  const chart = getChartTokens(isDark);
+
   const [selectedCorridorId, setSelectedCorridorId] = useState('samruddhi');
   const [selectedVehicleId, setSelectedVehicleId] = useState('nexon-ev');
   const [startSocPct, setStartSocPct] = useState(100);
@@ -44,7 +46,6 @@ export const HighwayRouteSimulatorPage = () => {
   const [cruiseSpeedKmh, setCruiseSpeedKmh] = useState(100);
   const [targetChargeSocPct, setTargetChargeSocPct] = useState(80);
 
-  // Run dynamic simulation
   const simulation = useMemo(() => {
     return simulateTripEnergy({
       corridorId: selectedCorridorId,
@@ -54,352 +55,323 @@ export const HighwayRouteSimulatorPage = () => {
       hvacMode,
       cruiseSpeedKmh,
       targetChargeSocPct,
-      reserveSocThresholdPct: 20
+      reserveSocThresholdPct: 20,
     });
-  }, [selectedCorridorId, selectedVehicleId, startSocPct, ambientTempC, hvacMode, cruiseSpeedKmh, targetChargeSocPct]);
+  }, [
+    selectedCorridorId,
+    selectedVehicleId,
+    startSocPct,
+    ambientTempC,
+    hvacMode,
+    cruiseSpeedKmh,
+    targetChargeSocPct,
+  ]);
 
   const { corridor, vehicle, conditions, results } = simulation;
+  const currentVehicleData = VEHICLE_MODELS.find((v) => v.id === selectedVehicleId) || VEHICLE_MODELS[0];
+  const currentCorridorData = CORRIDOR_PROFILES.find((c) => c.id === selectedCorridorId) || CORRIDOR_PROFILES[0];
 
-  const currentVehicleData = VEHICLE_MODELS.find(v => v.id === selectedVehicleId) || VEHICLE_MODELS[0];
-  const currentCorridorData = CORRIDOR_PROFILES.find(c => c.id === selectedCorridorId) || CORRIDOR_PROFILES[0];
+  const isSamruddhi = selectedCorridorId === 'samruddhi';
+  const isMumbaiPune = selectedCorridorId === 'mumbai-pune';
 
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Page Title & Context Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-navy-800">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-accent-teal/15 text-accent-teal rounded border border-accent-teal/30 font-mono">
-              Advanced Decision Engine
-            </span>
-            <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-navy-800 text-slate-300 rounded border border-navy-700 font-mono">
-              Physics & Geodesy
-            </span>
+      <PageHeader
+        title="Highway EV Trip, Elevation & Charging Simulator"
+        subtitle="Physics-based longitudinal corridor energy simulation modeling aerodynamic drag, Ghat gravitational potential (m·g·Δh), regenerative braking recovery, ambient HVAC cooling load, and interchange exit detour penalties."
+        scope={corridor.name}
+        sourceLabel="MSRDC Elevation Waypoints & ARAI Vehicle Specs"
+        freshness="Physics Model v1.0"
+        sourceType="MODELLED"
+        badges={<ProvenanceBadge type="SCENARIO" compact />}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5 bg-surface p-1 rounded border border-line">
+            {CORRIDOR_PROFILES.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => setSelectedCorridorId(c.id)}
+                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+                  selectedCorridorId === c.id
+                    ? 'bg-gov-blue text-white'
+                    : 'text-ink-secondary hover:text-ink hover:bg-surface-muted'
+                }`}
+              >
+                {c.id === 'samruddhi'
+                  ? 'Samruddhi (644 km)'
+                  : c.id === 'mumbai-pune'
+                  ? 'Mumbai–Pune (95 km)'
+                  : 'Pune–Nashik (205 km)'}
+              </button>
+            ))}
           </div>
-          <h1 className="text-xl md:text-2xl font-black text-white tracking-tight mt-1">
-            Highway EV Trip, Elevation & Charging Simulator
-          </h1>
-          <p className="text-xs text-muted-grey mt-0.5 max-w-3xl leading-relaxed">
-            Physics-based simulation of highway energy consumption across Maharashtra's expressways. Incorporates 
-            topographical gradient energy (<span className="text-slate-200 font-mono">m&middot;g&middot;&Delta;h</span>), 
-            Western Ghats regenerative braking, ambient temperature HVAC derating, and statutory 18-minute off-corridor detour penalties.
-          </p>
-        </div>
+        }
+      />
 
-        {/* Quick Corridor Tabs */}
-        <div className="flex items-center gap-1.5 bg-navy-900 p-1 rounded-lg border border-navy-800">
-          {CORRIDOR_PROFILES.map(c => (
-            <button
-              key={c.id}
-              onClick={() => setSelectedCorridorId(c.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                selectedCorridorId === c.id
-                  ? 'bg-accent-teal text-navy-950 font-bold shadow-xs'
-                  : 'text-slate-300 hover:text-white hover:bg-navy-800'
-              }`}
-            >
-              {c.id === 'samruddhi' ? 'Samruddhi (701 km)' : c.id === 'mumbai-pune' ? 'Mumbai–Pune (95 km)' : 'Pune–Nashik (205 km)'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Corridor Summary Banner */}
-      <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+      {/* Corridor Summary Strip */}
+      <div className="gov-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-navy-800 border border-navy-700 flex items-center justify-center text-accent-teal shrink-0">
+          <div className="w-9 h-9 rounded bg-gov-blue/10 border border-gov-blue/25 flex items-center justify-center text-gov-blue shrink-0">
             <Navigation className="w-4 h-4" />
           </div>
           <div>
-            <div className="font-bold text-white flex items-center gap-2">
+            <div className="font-semibold text-ink flex items-center gap-2 flex-wrap">
               <span>{corridor.origin}</span>
-              <ArrowRight className="w-3.5 h-3.5 text-accent-teal" />
+              <ArrowRight className="w-3.5 h-3.5 text-gov-blue" />
               <span>{corridor.destination}</span>
             </div>
-            <div className="text-[11px] text-muted-grey mt-0.5">
-              Operational Distance: <span className="text-white font-mono">{corridor.lengthKm} km</span> &bull; Speed Limit: <span className="text-white font-mono">{currentCorridorData.speedLimitKmh} km/h</span>
+            <div className="text-[11px] text-ink-secondary font-mono mt-0.5">
+              Simulated Span: {corridor.lengthKm} km &bull; Speed Limit: {currentCorridorData.speedLimitKmh} km/h
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 border-t md:border-t-0 md:border-l border-navy-800 pt-2 md:pt-0 md:pl-4">
-          <div className="text-[11px]">
-            <span className="text-muted-grey block">Mainline Charging Status:</span>
-            <span className="font-semibold text-rose-400 flex items-center gap-1">
-              <AlertTriangle className="w-3 h-3 text-rose-400" />
-              Zero Mainline Chargers (Toll Exits Mandatory)
-            </span>
-          </div>
+        <div className="border-t md:border-t-0 md:border-l border-line pt-2 md:pt-0 md:pl-4 text-[11px]">
+          <span className="text-ink-muted block font-mono uppercase">Corridor Charging Reality</span>
+          <span
+            className={`font-semibold flex items-center gap-1 ${
+              isSamruddhi ? 'text-gov-danger' : 'text-[#A57016] dark:text-gov-saffron'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            {isSamruddhi
+              ? 'Zero Mainline Chargers (Off-Corridor Toll Exit Required)'
+              : isMumbaiPune
+              ? 'Steep Bhor Ghat Ascent (+570 m) & Food-Mall Plazas'
+              : 'Semi-Urban National Highway Mixed Charging Stops'}
+          </span>
         </div>
       </div>
 
-      {/* Control Panel & KPI Metrics Grid */}
+      {/* Simulation Workbench */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Left Column: Interactive Input Controls */}
-        <div className="lg:col-span-1 space-y-4 bg-navy-900 p-4 rounded-xl border border-navy-800">
-          <div className="flex items-center justify-between border-b border-navy-800 pb-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-white uppercase tracking-wider font-mono">
-              <Gauge className="w-3.5 h-3.5 text-accent-teal" />
-              <span>Simulation Controls</span>
-            </div>
-            <button 
+        {/* Left Controls */}
+        <div className="lg:col-span-1 gov-card p-4 space-y-4 h-fit">
+          <div className="flex items-center justify-between border-b border-line pb-2.5">
+            <span className="text-xs font-bold text-ink uppercase tracking-wider font-mono flex items-center gap-1.5">
+              <Gauge className="w-3.5 h-3.5 text-gov-blue" />
+              Parameters
+            </span>
+            <button
               onClick={() => {
                 setStartSocPct(100);
+                setTargetChargeSocPct(80);
                 setAmbientTempC(38);
                 setHvacMode('normal');
                 setCruiseSpeedKmh(100);
                 setSelectedVehicleId('nexon-ev');
               }}
-              className="text-[10px] text-muted-grey hover:text-white flex items-center gap-1 transition-colors"
-              title="Reset to defaults"
+              className="text-[11px] text-ink-muted hover:text-ink inline-flex items-center gap-1"
             >
               <RotateCcw className="w-3 h-3" />
               Reset
             </button>
           </div>
 
-          {/* Vehicle Model Selector */}
           <div className="space-y-1.5">
-            <label className="text-[11px] font-medium text-slate-300 flex items-center justify-between">
-              <span>Vehicle Profile:</span>
-              <span className="text-[10px] text-accent-teal font-mono">{currentVehicleData.batteryKWh} kWh</span>
+            <label className="text-[11px] font-medium text-ink flex items-center justify-between">
+              <span>Vehicle Profile</span>
+              <span className="text-[10px] font-mono text-gov-blue">{currentVehicleData.batteryKWh} kWh</span>
             </label>
             <select
               value={selectedVehicleId}
               onChange={(e) => setSelectedVehicleId(e.target.value)}
-              className="w-full bg-navy-950 border border-navy-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-accent-teal"
+              className="gov-input w-full px-2.5 py-1.5 text-xs"
             >
-              {VEHICLE_MODELS.map(v => (
+              {VEHICLE_MODELS.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name} ({v.batteryKWh} kWh)
                 </option>
               ))}
             </select>
-            <div className="text-[10px] text-muted-grey flex justify-between px-0.5">
+            <div className="text-[10px] font-mono text-ink-muted flex justify-between">
               <span>ARAI: {currentVehicleData.araiRangeKm} km</span>
               <span>Max DC: {currentVehicleData.maxDcChargeKW} kW</span>
             </div>
           </div>
 
-          {/* Cruising Speed */}
           <div className="space-y-1">
             <div className="flex justify-between text-[11px]">
-              <span className="text-slate-300">Cruising Speed:</span>
-              <span className="text-white font-mono font-semibold">{cruiseSpeedKmh} km/h</span>
+              <span className="text-ink-secondary">Cruising Speed</span>
+              <span className="font-mono font-bold text-ink">{cruiseSpeedKmh} km/h</span>
             </div>
-            <input 
+            <input
               type="range"
               min="70"
               max="120"
               step="5"
               value={cruiseSpeedKmh}
               onChange={(e) => setCruiseSpeedKmh(Number(e.target.value))}
-              className="w-full accent-accent-teal h-1.5 bg-navy-800 rounded-lg cursor-pointer"
+              className="w-full accent-gov-blue cursor-pointer"
             />
-            <div className="flex justify-between text-[9px] text-muted-grey">
-              <span>70 (Eco)</span>
-              <span>100 (Standard)</span>
-              <span>120 (Max Expressway)</span>
-            </div>
           </div>
 
-          {/* Ambient Temperature */}
           <div className="space-y-1">
             <div className="flex justify-between text-[11px]">
-              <span className="text-slate-300 flex items-center gap-1">
-                <Thermometer className="w-3 h-3 text-accent-amber" />
-                <span>Ambient Temperature:</span>
+              <span className="text-ink-secondary flex items-center gap-1">
+                <Thermometer className="w-3 h-3 text-gov-saffron" />
+                Ambient Temp
               </span>
-              <span className={`font-mono font-semibold ${ambientTempC > 38 ? 'text-rose-400' : 'text-accent-amber'}`}>
+              <span className={`font-mono font-bold ${ambientTempC > 38 ? 'text-gov-danger' : 'text-ink'}`}>
                 {ambientTempC}&deg;C
               </span>
             </div>
-            <input 
+            <input
               type="range"
               min="18"
               max="45"
               step="1"
               value={ambientTempC}
               onChange={(e) => setAmbientTempC(Number(e.target.value))}
-              className="w-full accent-accent-amber h-1.5 bg-navy-800 rounded-lg cursor-pointer"
+              className="w-full accent-gov-blue cursor-pointer"
             />
-            <div className="flex justify-between text-[9px] text-muted-grey">
-              <span>18&deg;C (Winter)</span>
-              <span>32&deg;C (Moderate)</span>
-              <span>45&deg;C (Vidarbha Summer)</span>
-            </div>
           </div>
 
-          {/* Cabin HVAC Mode */}
           <div className="space-y-1.5">
-            <label className="text-[11px] font-medium text-slate-300">Cabin HVAC Climate Control:</label>
+            <label className="text-[11px] font-medium text-ink">Cabin HVAC Mode</label>
             <div className="grid grid-cols-4 gap-1">
-              {['off', 'eco', 'normal', 'max_cool'].map(mode => (
+              {['off', 'eco', 'normal', 'max_cool'].map((mode) => (
                 <button
                   key={mode}
                   onClick={() => setHvacMode(mode)}
                   className={`py-1 text-[10px] font-mono rounded border transition-colors ${
                     hvacMode === mode
-                      ? 'bg-accent-teal/20 border-accent-teal text-white font-bold'
-                      : 'border-navy-700 bg-navy-950 text-slate-400 hover:text-white'
+                      ? 'bg-gov-blue text-white border-gov-blue font-semibold'
+                      : 'bg-surface-muted border-line text-ink-secondary hover:text-ink'
                   }`}
                 >
-                  {mode === 'max_cool' ? 'Max AC' : mode.toUpperCase()}
+                  {mode === 'max_cool' ? 'Max' : mode.toUpperCase()}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Starting SoC */}
           <div className="space-y-1">
             <div className="flex justify-between text-[11px]">
-              <span className="text-slate-300">Starting Battery SoC:</span>
-              <span className="text-white font-mono font-semibold">{startSocPct}%</span>
+              <span className="text-ink-secondary">Starting SoC</span>
+              <span className="font-mono font-bold text-ink">{startSocPct}%</span>
             </div>
-            <input 
+            <input
               type="range"
               min="30"
               max="100"
               step="5"
               value={startSocPct}
               onChange={(e) => setStartSocPct(Number(e.target.value))}
-              className="w-full accent-accent-teal h-1.5 bg-navy-800 rounded-lg cursor-pointer"
+              className="w-full accent-gov-blue cursor-pointer"
             />
           </div>
 
-          {/* Effective Energy Consumption Badge */}
-          <div className="p-2.5 rounded-lg bg-navy-950 border border-navy-800 space-y-1 text-xs">
-            <div className="text-[10px] text-muted-grey uppercase tracking-wider font-mono">Calculated Energy Burn:</div>
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px]">
+              <span className="text-ink-secondary">Charge Target SoC</span>
+              <span className="font-mono font-bold text-gov-green">{targetChargeSocPct}%</span>
+            </div>
+            <input
+              type="range"
+              min="60"
+              max="95"
+              step="5"
+              value={targetChargeSocPct}
+              onChange={(e) => setTargetChargeSocPct(Number(e.target.value))}
+              className="w-full accent-gov-green cursor-pointer"
+            />
+          </div>
+
+          <div className="gov-card-muted p-3 space-y-1 text-xs">
+            <div className="text-[10px] text-ink-muted uppercase font-mono">Effective Specific Drain</div>
             <div className="flex items-baseline justify-between">
-              <span className="text-base font-bold text-accent-teal font-mono">
+              <span className="text-base font-bold font-mono text-gov-blue">
                 {conditions.effectiveSpecificWhKm} Wh/km
               </span>
-              <span className="text-[10px] text-muted-grey">
-                (+{Math.round(((conditions.effectiveSpecificWhKm / vehicle.baseConsumptionWhKm) - 1) * 100)}% vs Base)
+              <span className="text-[10px] font-mono text-ink-secondary">
+                (+{Math.round((conditions.effectiveSpecificWhKm / vehicle.baseConsumptionWhKm - 1) * 100)}% vs base)
               </span>
             </div>
-            <p className="text-[9px] text-slate-400 leading-tight">
-              Includes aerodynamic drag at {cruiseSpeedKmh} km/h + thermal cooling load at {ambientTempC}&deg;C.
-            </p>
           </div>
         </div>
 
-        {/* Right Columns: KPI Metrics & Interactive Charts */}
-        <div className="lg:col-span-3 space-y-6">
-          {/* 4 Summary KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-              <div className="flex items-center justify-between text-muted-grey text-xs">
-                <span>Total Journey Time</span>
-                <Clock className="w-3.5 h-3.5 text-accent-teal" />
-              </div>
-              <div className="text-xl font-bold text-white font-mono">
-                {Math.floor(results.totalTripTimeMinutes / 60)}h {results.totalTripTimeMinutes % 60}m
-              </div>
-              <div className="text-[10px] text-muted-grey">
-                Drive: {Math.floor(results.drivingTimeMinutes / 60)}h {results.drivingTimeMinutes % 60}m
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-              <div className="flex items-center justify-between text-muted-grey text-xs">
-                <span>Required Charging Stops</span>
-                <BatteryCharging className="w-3.5 h-3.5 text-accent-amber" />
-              </div>
-              <div className="text-xl font-bold text-white font-mono">
-                {results.requiredStopsCount} Stops
-              </div>
-              <div className="text-[10px] text-muted-grey">
-                Dwell: {results.chargingDwellMinutes} mins total
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-              <div className="flex items-center justify-between text-muted-grey text-xs">
-                <span>Detour Delay Penalty</span>
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-              </div>
-              <div className="text-xl font-bold text-rose-400 font-mono">
-                +{results.detourPenaltyMinutes} mins
-              </div>
-              <div className="text-[10px] text-muted-grey">
-                18 mins / off-corridor exit
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-navy-900 border border-navy-800 space-y-1">
-              <div className="flex items-center justify-between text-muted-grey text-xs">
-                <span>Regenerative Recovery</span>
-                <TrendingUp className="w-3.5 h-3.5 text-accent-green" />
-              </div>
-              <div className="text-xl font-bold text-accent-green font-mono">
-                +{results.totalRegenRecoveredKWh} kWh
-              </div>
-              <div className="text-[10px] text-muted-grey">
-                Ghat descents (&eta; = 0.65)
-              </div>
-            </div>
+        {/* Right Analytics */}
+        <div className="lg:col-span-3 space-y-5 min-w-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <MetricCard
+              title="Total Journey Time"
+              value={`${Math.floor(results.totalTripTimeMinutes / 60)}h ${results.totalTripTimeMinutes % 60}m`}
+              subtitle={`Drive time: ${Math.floor(results.drivingTimeMinutes / 60)}h ${results.drivingTimeMinutes % 60}m`}
+              icon={Clock}
+              sourceType="MODELLED"
+            />
+            <MetricCard
+              title="Charging Stops"
+              value={results.requiredStopsCount}
+              unit="stops"
+              subtitle={`Dwell time: ${results.chargingDwellMinutes} min`}
+              icon={BatteryCharging}
+              alertType="warning"
+              sourceType="MODELLED"
+            />
+            <MetricCard
+              title="Interchange Detour"
+              value={`+${results.detourPenaltyMinutes}`}
+              unit="min"
+              subtitle={isSamruddhi ? '18 min / toll exit' : isMumbaiPune ? '8 min / plaza exit' : '5 min / wayside'}
+              icon={AlertTriangle}
+              alertType="danger"
+              sourceType="SCENARIO"
+            />
+            <MetricCard
+              title="Regen Recovered"
+              value={`+${results.totalRegenRecoveredKWh}`}
+              unit="kWh"
+              subtitle="65% descent recovery"
+              icon={TrendingUp}
+              alertType="success"
+              sourceType="MODELLED"
+            />
           </div>
 
-          {/* Interactive Trajectory & Elevation Chart */}
-          <div className="p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-navy-800 pb-2">
+          {/* Elevation & SoC Chart */}
+          <div className="gov-card p-5 space-y-3 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
               <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Mountain className="w-4 h-4 text-accent-teal" />
-                  <span>Battery State of Charge (%) vs. Topographical Elevation Profile</span>
+                <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                  <Mountain className="w-4 h-4 text-gov-blue" />
+                  <span>Battery State of Charge (%) vs. Topographical Elevation</span>
                 </h3>
-                <p className="text-[11px] text-muted-grey">
-                  Dual-axis trajectory tracking battery drain against Western Ghats elevation variations.
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  Tracks real-time discharge gradients across Ghat inclines and interchange recharge events
                 </p>
               </div>
-
-              {/* Legend Summary */}
-              <div className="flex items-center gap-3 text-[10px] font-mono">
-                <span className="flex items-center gap-1.5 text-accent-teal">
-                  <span className="w-2.5 h-2.5 rounded-full bg-accent-teal"></span>
-                  Battery SoC (%)
-                </span>
-                <span className="flex items-center gap-1.5 text-slate-400">
-                  <span className="w-2.5 h-2.5 rounded bg-slate-700"></span>
-                  Elevation (m)
-                </span>
-              </div>
+              <ProvenanceBadge type="MODELLED" compact />
             </div>
 
-            {/* Composed Chart Container */}
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={results.trajectory} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis 
-                    dataKey="km" 
-                    unit=" km" 
-                    stroke="#64748b" 
-                    fontSize={10} 
-                    tickLine={false} 
+                <ComposedChart data={results.trajectory} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={chart.gridStroke} />
+                  <XAxis dataKey="km" unit=" km" stroke={chart.axisStroke} tick={{ fill: chart.axisText, fontSize: 10 }} />
+                  <YAxis
+                    yAxisId="soc"
+                    domain={[0, 100]}
+                    stroke={chart.seriesPrimary}
+                    unit="%"
+                    tick={{ fill: chart.axisText, fontSize: 10 }}
                   />
-                  {/* Left Y Axis: Battery SoC */}
-                  <YAxis 
-                    yAxisId="soc" 
-                    domain={[0, 100]} 
-                    stroke="#0ea5e9" 
-                    unit="%" 
-                    fontSize={10} 
-                    tickLine={false}
+                  <YAxis
+                    yAxisId="elev"
+                    orientation="right"
+                    domain={[0, 800]}
+                    stroke={chart.axisStroke}
+                    unit="m"
+                    tick={{ fill: chart.axisText, fontSize: 10 }}
                   />
-                  {/* Right Y Axis: Elevation */}
-                  <YAxis 
-                    yAxisId="elev" 
-                    orientation="right" 
-                    domain={[0, 800]} 
-                    stroke="#64748b" 
-                    unit="m" 
-                    fontSize={10} 
-                    tickLine={false}
-                  />
-                  <Tooltip 
-                    contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px', fontSize: '11px' }}
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: chart.tooltipBg,
+                      borderColor: chart.tooltipBorder,
+                      borderRadius: '6px',
+                      fontSize: '11px',
+                      color: chart.tooltipText,
+                    }}
                     formatter={(value, name) => {
                       if (name === 'socPct') return [`${value}%`, 'Battery SoC'];
                       if (name === 'elevationM') return [`${value} m`, 'Elevation'];
@@ -407,83 +379,78 @@ export const HighwayRouteSimulatorPage = () => {
                     }}
                     labelFormatter={(km) => `Chainage: KM ${km}`}
                   />
-                  {/* 20% Critical Reserve Line */}
-                  <ReferenceLine 
-                    yAxisId="soc" 
-                    y={20} 
-                    stroke="#ef4444" 
-                    strokeDasharray="4 4" 
-                    label={{ value: '20% Critical Reserve', fill: '#ef4444', fontSize: 9, position: 'insideBottomRight' }} 
+                  <ReferenceLine
+                    yAxisId="soc"
+                    y={20}
+                    stroke={chart.seriesDanger}
+                    strokeDasharray="4 4"
+                    label={{ value: '20% Reserve Floor', fill: chart.seriesDanger, fontSize: 10, position: 'insideBottomRight' }}
                   />
-
-                  {/* Elevation Mountain Fill */}
-                  <Area 
-                    yAxisId="elev" 
-                    type="monotone" 
-                    dataKey="elevationM" 
-                    fill="#334155" 
-                    stroke="#475569" 
-                    fillOpacity={0.25} 
+                  <Area
+                    yAxisId="elev"
+                    type="monotone"
+                    dataKey="elevationM"
+                    fill={chart.seriesSlate}
+                    stroke={chart.axisStroke}
+                    fillOpacity={0.18}
                   />
-
-                  {/* Battery Discharge Line */}
-                  <Line 
-                    yAxisId="soc" 
-                    type="monotone" 
-                    dataKey="socPct" 
-                    stroke="#0ea5e9" 
-                    strokeWidth={2.5} 
+                  <Line
+                    yAxisId="soc"
+                    type="monotone"
+                    dataKey="socPct"
+                    stroke={chart.seriesPrimary}
+                    strokeWidth={2.5}
                     dot={false}
-                    activeDot={{ r: 5, fill: '#0ea5e9' }}
+                    activeDot={{ r: 5, fill: chart.seriesPrimary }}
                   />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          {/* Scheduled Charging Stops Table */}
-          <div className="p-4 rounded-xl bg-navy-900 border border-navy-800 space-y-3">
-            <h3 className="text-sm font-bold text-white flex items-center justify-between">
-              <span className="flex items-center gap-2">
-                <BatteryCharging className="w-4 h-4 text-accent-amber" />
-                <span>Optimal Interchange Charging Schedule ({results.chargingStops.length} Recommended)</span>
-              </span>
-              <span className="text-[10px] font-mono text-muted-grey font-normal">
-                Target: {targetChargeSocPct}% SoC
-              </span>
-            </h3>
+          {/* Charging Schedule Table */}
+          <div className="gov-card overflow-hidden">
+            <div className="p-4 border-b border-line bg-surface-muted flex items-center justify-between">
+              <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                <BatteryCharging className="w-4 h-4 text-gov-green" />
+                <span>Scheduled Interchange Stops ({results.chargingStops.length})</span>
+              </h3>
+              <span className="text-[11px] font-mono text-ink-muted">Target Charge: {targetChargeSocPct}%</span>
+            </div>
 
             {results.chargingStops.length === 0 ? (
-              <div className="p-4 rounded-lg bg-navy-950/60 border border-navy-800 text-center text-xs text-muted-grey">
-                No intermediate charging stops required! The {vehicle.name} can complete this corridor on a single charge with starting SoC of {startSocPct}%.
+              <div className="p-6 text-center text-xs text-ink-secondary">
+                No intermediate charging stop required: {vehicle.name} completes {corridor.name} from {startSocPct}% SoC within reserve margins.
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-navy-800 text-[10px] uppercase font-mono text-muted-grey">
-                      <th className="py-2 px-3">Interchange & District</th>
-                      <th className="py-2 px-3">Chainage</th>
-                      <th className="py-2 px-3">Arriving SoC</th>
-                      <th className="py-2 px-3">Energy Added</th>
-                      <th className="py-2 px-3">Charge Dwell</th>
-                      <th className="py-2 px-3">Detour Penalty</th>
-                      <th className="py-2 px-3">Total Stop Time</th>
+                <table className="w-full text-left text-xs">
+                  <thead className="gov-table-head font-mono text-[10px] uppercase">
+                    <tr>
+                      <th className="py-2.5 px-3">Interchange</th>
+                      <th className="py-2.5 px-3">Chainage</th>
+                      <th className="py-2.5 px-3">Arriving SoC</th>
+                      <th className="py-2.5 px-3">Added kWh</th>
+                      <th className="py-2.5 px-3">Charge Dwell</th>
+                      <th className="py-2.5 px-3">Exit Detour</th>
+                      <th className="py-2.5 px-3">Total Stop</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-navy-800/60">
+                  <tbody className="divide-y divide-line">
                     {results.chargingStops.map((stop, idx) => (
-                      <tr key={idx} className="hover:bg-navy-850/50 transition-colors">
+                      <tr key={idx} className="hover:bg-surface-muted">
                         <td className="py-2.5 px-3">
-                          <div className="font-semibold text-white">{stop.interchangeName}</div>
-                          <div className="text-[10px] text-muted-grey">{stop.district} ({stop.offCorridorDistKm} km off-highway)</div>
+                          <div className="font-semibold text-ink">{stop.interchangeName}</div>
+                          <div className="text-[10px] text-ink-muted">
+                            {stop.district} ({stop.offCorridorDistKm} km off-highway)
+                          </div>
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-slate-300">KM {stop.km}</td>
-                        <td className="py-2.5 px-3 font-mono text-rose-400 font-semibold">{stop.arrivingSocPct}%</td>
-                        <td className="py-2.5 px-3 font-mono text-accent-teal">+{stop.energyAddedKWh} kWh</td>
-                        <td className="py-2.5 px-3 font-mono text-slate-300">{stop.chargeDurationMinutes} min</td>
-                        <td className="py-2.5 px-3 font-mono text-rose-400">+{stop.detourPenaltyMinutes} min</td>
-                        <td className="py-2.5 px-3 font-mono text-white font-bold">{stop.totalStopDurationMinutes} min</td>
+                        <td className="py-2.5 px-3 font-mono text-ink-secondary">KM {stop.km}</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-gov-danger">{stop.arrivingSocPct}%</td>
+                        <td className="py-2.5 px-3 font-mono font-semibold text-gov-blue">+{stop.energyAddedKWh} kWh</td>
+                        <td className="py-2.5 px-3 font-mono text-ink-secondary">{stop.chargeDurationMinutes} min</td>
+                        <td className="py-2.5 px-3 font-mono text-[#A57016]">+{stop.detourPenaltyMinutes} min</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-ink">{stop.totalStopDurationMinutes} min</td>
                       </tr>
                     ))}
                   </tbody>
@@ -492,20 +459,12 @@ export const HighwayRouteSimulatorPage = () => {
             )}
           </div>
 
-          {/* Statutory Policy Callout Box for Competition Jury */}
-          <div className="p-4 rounded-xl bg-accent-teal/10 border border-accent-teal/30 space-y-2 text-xs">
-            <div className="flex items-center gap-2 font-bold text-accent-teal">
-              <ShieldCheck className="w-4 h-4" />
-              <span>Scientific Defense & Ministry of Power Siting Implication</span>
+          <div className="gov-card p-4 border-l-4 border-l-gov-blue text-xs text-ink-secondary flex items-start gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-gov-blue shrink-0 mt-0.5" />
+            <div>
+              <strong className="text-ink">Policy Implication (MoP September 2024 Clause 11(1)(b)):</strong>{' '}
+              Highways require fast chargers every 20 km on both carriageways. On access-controlled expressways without direct wayside plazas, mandatory interchange detours add idle travel time ({results.detourPenaltyMinutes} min simulated above), strengthening the business case for dual-carriageway wayside hubs.
             </div>
-            <p className="text-slate-300 leading-relaxed text-[11px]">
-              This simulation quantifies the operational friction of India's current highway charging design. Under 
-              <strong> MoP Clause 3.1(b)</strong>, expressways require fast-charging hubs every 20 km on both carriageways. 
-              Because Samruddhi Mahamarg currently lacks on-carriageway wayside charging plazas, every driver in a standard 
-              40 kWh passenger EV incurs an mandatory <strong>+18 minute idle toll penalty per charging event</strong> 
-              (totaling {results.detourPenaltyMinutes} minutes of wasted transit time across this corridor). 
-              ChargeAtlas India's recommended candidate sites target on-carriageway rest areas to eliminate this detour penalty entirely.
-            </p>
           </div>
         </div>
       </div>
@@ -514,4 +473,3 @@ export const HighwayRouteSimulatorPage = () => {
 };
 
 export default HighwayRouteSimulatorPage;
-

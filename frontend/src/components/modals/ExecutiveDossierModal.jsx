@@ -76,8 +76,21 @@ export const ExecutiveDossierModal = ({ isOpen, onClose, defaultDistrict = 'Pune
   if (!isOpen) return null;
 
   const activeDistrictName = currentDistrict.district || selectedDistrict;
-  const estDailyMWh =
-    Math.round(((currentDistrict.total_ev || 0) * 32 * 0.16 * 0.25) / 1000 * 10) / 10;
+  const hasSegBreakdown =
+    currentDistrict.ev_2w !== undefined &&
+    currentDistrict.ev_3w !== undefined &&
+    currentDistrict.ev_4w !== undefined &&
+    currentDistrict.ev_bus !== undefined;
+  const estDailyMWh = hasSegBreakdown
+    ? Math.round(
+        ((currentDistrict.ev_2w * 30 * 0.035 * 0.15 +
+          currentDistrict.ev_3w * 90 * 0.08 * 0.45 +
+          currentDistrict.ev_4w * 45 * 0.16 * 0.3 +
+          currentDistrict.ev_bus * 180 * 1.2 * 0.85) /
+          (1000 * 0.9)) *
+          10
+      ) / 10
+    : Math.round(((currentDistrict.total_ev || 0) * 32 * 0.16 * 0.25) / 1000 * 10) / 10;
 
   const urbanPct =
     policyData?.urban_evaluation?.effective_service_radius_compliance_pct ?? 4.9;
@@ -207,7 +220,9 @@ export const ExecutiveDossierModal = ({ isOpen, onClose, defaultDistrict = 'Pune
                     <span className="text-base font-bold text-[#182635] font-mono tabular-nums">
                       {estDailyMWh} MWh/d
                     </span>
-                    <span className="text-[10px] text-[#647486] font-mono block">25% share @ 32 km/d</span>
+                    <span className="text-[10px] text-[#647486] font-mono block">
+                      {hasSegBreakdown ? 'Segment-weighted @ 90% eff.' : '25% share @ 32 km/d'}
+                    </span>
                   </div>
                 </div>
               </div>

@@ -244,8 +244,8 @@ export function calculateFreightMCS({
   const dailyEnergyPerHubMWh = dailyEnergyMWh / numCorridorHubs;
   const peakDemandPerHubMW = (dailyEnergyPerHubMWh / 12.0) * 1.35;
   const requiredMCSBaysPerHub = Math.max(2, Math.ceil((peakDemandPerHubMW * 1000) / mcsPowerKW));
-  const annualFreightDieselAbatedKL = dailyFreightTrucks * 365 * 0.28 * 100;
-  const annualFreightCO2SavedTonnes = (annualFreightDieselAbatedKL * 2.68) / 10.0;
+  const annualFreightDieselAbatedLiters = dailyFreightTrucks * 365 * 0.28 * 100;
+  const annualFreightCO2SavedTonnes = (annualFreightDieselAbatedLiters * 2.68) / 1000.0;
 
   return {
     corridorName,

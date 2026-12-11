@@ -115,10 +115,12 @@ export const MethodologyPage = () => {
               <div className="gov-card-muted p-3.5 space-y-1">
                 <div className="font-bold text-ink">Level 3A: Pune Municipal Urban 1 km² Grid</div>
                 <p className="text-ink-secondary leading-relaxed">
-                  Covers <strong>516.18 km²</strong> across <strong>607 uniform 1 km × 1 km</strong>{' '}
-                  UTM cells. Only <strong>4.9%</strong> of cells lie within 1 km reach of a charger (
-                  <strong>1.65%</strong> contain a charger inside the cell), while{' '}
-                  <strong>219 cells (36.1%)</strong> experience &gt;3 km charging isolation deserts.
+                  Evaluates <strong>607 clipped 1 km × 1 km</strong> UTM 43N cells spanning the{' '}
+                  <strong>516.18 km²</strong> statutory PMC+PCMC municipal extent (
+                  <strong>565.77 km²</strong> polygon envelope union). Only <strong>30 cells (4.94%)</strong>{' '}
+                  fall within 1 km MoP reach (<strong>10 cells / 1.65%</strong> direct containment;{' '}
+                  <strong>577 cells / 95.06%</strong> unserved), while <strong>293 cells (48.3%)</strong>{' '}
+                  exceed 5 km road-network distance (1.32&times; circuity; 180 cells &gt;5 km Euclidean).
                 </p>
               </div>
               <div className="gov-card-muted p-3.5 space-y-1 sm:col-span-2">
@@ -127,10 +129,9 @@ export const MethodologyPage = () => {
                 </div>
                 <p className="text-ink-secondary leading-relaxed">
                   <strong>701 km</strong> statutory design length (<strong>644.3 km</strong>{' '}
-                  calculated WGS-84 geodetic vector center-line), tracked across{' '}
-                  <strong>24 segments</strong> and <strong>17 interchange nodes</strong>. Achieves{' '}
-                  <strong>27.3%</strong> compliance with the 20 km spacing norm (5 km interchange
-                  buffer: 14 stations within off-highway interchange influence;{' '}
+                  calculated WGS-84 geodetic vector center-line), partitioned into{' '}
+                  <strong>33</strong> 20-km evaluation segments across <strong>17 interchange nodes</strong>. Achieves{' '}
+                  <strong>27.3%</strong> compliance with the 20 km spacing norm (9 compliant segments, 24 deficit segments; 10 stations within 20 km corridor buffer;{' '}
                   <strong>0.0% compliance</strong> with the MoP 100 km / ≥240 kW heavy-duty mainline
                   charger requirement).
                 </p>
@@ -210,16 +211,17 @@ export const MethodologyPage = () => {
             </div>
 
             <div className="gov-card-muted p-3.5 font-mono text-xs text-ink border border-line overflow-x-auto">
-              CGI_i = w_1 · gap_ev_score_i + w_2 · gap_spatial_score_i + w_3 · gap_pop_score_i + w_4 · gap_highway_score_i
+              CGI_i = w_1 · gap_ev_ratio_score_i + w_2 · gap_spatial_score_i + w_3 · gap_per_capita_score_i + w_4 · gap_policy_score_i
             </div>
 
             <p className="text-xs md:text-sm text-ink-secondary leading-relaxed">
-              Default normalized priority weights are <strong>35%</strong> EV Registration Load,{' '}
-              <strong>30%</strong> Spatial Charging Isolation, <strong>20%</strong> Population Density
-              Pressure, and <strong>15%</strong> Arterial Highway Proximity. Every sub-score is an{' '}
-              <em>unmet deficit score</em> normalized to [0, 100], where higher CGI indicates urgent
-              planning priority. Real-time slider adjustments normalize custom weights to sum to
-              100% cleanly across both FastAPI and Static Edge runtimes.
+              Default normalized priority weights in <code className="font-mono">gis.py</code> are{' '}
+              <strong>35%</strong> EV-to-Charger Ratio Pressure, <strong>25%</strong> Spatial Coverage
+              Deficit (chargers per 1,000 km&sup2;), <strong>20%</strong> Per-Capita Population
+              Availability (chargers per 100k residents), and <strong>20%</strong> MoP Policy Target
+              Shortfall. Every sub-score is an <em>unmet deficit score</em> normalized to [0, 100],
+              where higher CGI indicates urgent planning priority. Slider adjustments normalize custom
+              weights to 100% consistently across both FastAPI and Static Edge runtimes.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -273,7 +275,7 @@ export const MethodologyPage = () => {
             <div className="gov-card-muted p-3.5 font-mono text-xs text-ink border border-line space-y-1 overflow-x-auto">
               <div>N_(s, t) = N_(s, 2024) · (1 + r_s)^(t − 2024)</div>
               <div>
-                Public Energy_t (MWh/day) = Σ_s [ N_(s, t) · KmDay_s · EnergyPerKm_s · PublicShare_s ] / 1,000,000
+                Public Energy_t (MWh/day) = Σ_s [ N_(s, t) · KmDay_s · EnergyPerKm_s · PublicShare_s ] / (η · 1,000,000) &nbsp;[η = 0.90]
               </div>
             </div>
 
@@ -332,8 +334,11 @@ export const MethodologyPage = () => {
             <p className="text-xs md:text-sm text-ink-secondary leading-relaxed">
               Every candidate parcel is scored on a 0–100 composite scale across six auditable
               engineering criteria, followed by a <strong>Greedy Maximal Covering Location Problem (MCLP)</strong>{' '}
-              heuristic constrained by Haversine service-radius coverage so selected hubs maximize
-              unique spatial coverage without redundant clustering:
+              heuristic constrained by Haversine service-radius coverage (blending marginal newly
+              covered EV demand at weight 0.7 with scaled MCDA score at weight 0.3). Unlike an MILP
+              branch-and-bound solver, the greedy heuristic does not assert universal proof of global
+              optimality; however, independent exhaustive enumeration across all 23 candidate sites
+              verified a <strong>0.00% empirical optimality gap</strong> for standard planning scenarios:
             </p>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">

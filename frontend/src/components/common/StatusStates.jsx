@@ -4,12 +4,22 @@ import { AlertTriangle, RefreshCw, Inbox } from 'lucide-react';
 /**
  * Clean Loading Skeleton for KPI strips, charts, and GIS canvases
  */
-export const LoadingSkeleton = ({ cards = 4, showMap = false, message = 'Loading geospatial datasets...' }) => (
+export const LoadingSkeleton = ({ cards = 4, showMap = false, showPreStrip = false, message = 'Loading geospatial datasets...' }) => (
   <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-5 animate-pulse" aria-busy="true">
     <div className="gov-card p-5 space-y-2.5">
       <div className="h-6 w-64 bg-surface-elevated rounded" />
       <div className="h-4 w-96 max-w-full bg-surface-elevated rounded" />
     </div>
+    {showPreStrip && (
+      <div className="gov-card p-4 space-y-3">
+        <div className="h-4 w-72 bg-surface-elevated rounded" />
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="h-20 bg-surface-elevated rounded" />
+          ))}
+        </div>
+      </div>
+    )}
     <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-${Math.min(cards, 4)} gap-4`}>
       {Array.from({ length: cards }).map((_, i) => (
         <div key={i} className="gov-card p-4 space-y-3">

@@ -70,9 +70,14 @@ def register(req: UserRegisterRequest, db: Session = Depends(get_db)):
             detail="A user with this username or email already exists."
         )
 
-    # Validate role
+    # Validate role (prevent anonymous self-assignment of admin privileges)
     role = req.role.lower() if req.role else "viewer"
-    if role not in ["viewer", "analyst", "admin"]:
+    if role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public self-registration cannot assign administrator privileges."
+        )
+    if role not in ["viewer", "analyst"]:
         role = "viewer"
 
     user = User(
@@ -169,6 +174,12 @@ def seed_demo_users(db: Session = Depends(get_db)):
     - Infrastructure Analyst: analyst / Analyst@2026!
     - Public Viewer: viewer / Viewer@2026!
     """
+    from app.core.config import settings
+    if settings.APP_ENV == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo user seeding endpoint is disabled in production mode."
+        )
     seeded = []
     defaults = [
         ("admin", "admin@chargeatlas.gov.in", "Admin@2026!", "Administrator (MHI / ICAT Evaluator)", "admin"),

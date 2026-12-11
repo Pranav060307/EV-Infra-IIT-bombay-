@@ -100,7 +100,16 @@ def test_auth_registration_and_login_flow():
     assert user_data["username"] == test_user
     assert user_data["role"] == "analyst"
 
-    # 2. Login with valid credentials
+    # 2. Reject unauthenticated admin role self-escalation
+    esc_res = client.post("/api/v1/auth/register", json={
+        "username": f"esc_{test_user}",
+        "email": f"esc_{test_email}",
+        "password": test_pass,
+        "role": "admin"
+    })
+    assert esc_res.status_code == 403
+
+    # 3. Login with valid credentials
     login_res = client.post("/api/v1/auth/login", json={
         "username": test_user,
         "password": test_pass

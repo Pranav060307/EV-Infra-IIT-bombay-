@@ -246,7 +246,7 @@ export const MaharashtraPage = () => {
   };
 
   if (loading) {
-    return <LoadingSkeleton cards={4} showMap message="Loading Maharashtra 36-district spatial intelligence..." />;
+    return <LoadingSkeleton cards={4} showMap showPreStrip message="Loading Maharashtra 36-district spatial intelligence..." />;
   }
 
   if (error) {

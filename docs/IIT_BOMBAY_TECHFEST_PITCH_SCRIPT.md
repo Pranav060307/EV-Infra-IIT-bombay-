@@ -15,11 +15,11 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **0:00 – 0:40** | **The Crisis & Problem** | `/` (Overview) | Click `✨ Jury Pitch` on navbar | 886k EVs in MH; ad-hoc siting causing urban deserts & highway blackouts. |
 | **0:40 – 1:20** | **Dual-UTM Geodetic Engine** | `/methodology` | Click Scene 2 on Pitch bar | Web Mercator inflates areas by 14.8%; Dual-UTM 43N/44N cuts error to <0.04%. |
-| **1:20 – 2:05** | **Statewide CGI Vulnerability** | `/maharashtra` | Show 36-district choropleth & AHP tuner | Vidarbha/Marathwada deficits (>0.85 CGI) vs Pune (0.34); AHP CR < 0.10. |
-| **2:05 – 2:50** | **Pune 1km² Micro-Grid** | `/pune-grid` | Filter to Charging Deserts | 607 cells (516 km²); only 1.65% direct coverage; 293 severe desert cells. |
-| **2:50 – 3:45** | **Samruddhi & Trip Simulator** | `/route-planner` | Select Nexon EV & dial temp to 42°C | 701 km corridor has 0 mainline chargers; +18 min detour penalty per charging stop. |
-| **3:45 – 4:30** | **Clean Energy & Queuing** | `/grid-and-clean-energy` | Toggle Erlang-C & Solar Canopy tabs | 2-gun stations lock up under peak arrival; Solar+BESS delivers power at ₹3.45/kWh. |
-| **4:30 – 5:00** | **MCLP Siting & 1-Click Dossier** | `/site-recommendations` | Click `📄 Dossier` & show printable PDF | 23 optimal parcels (0.00% ILP gap), SHA-256 trust seal, official whitepaper export. |
+| **1:20 – 2:05** | **Statewide CGI Vulnerability** | `/maharashtra` | Show 36-district choropleth & CGI weight tuner | High EV-to-charger deficits (>98/100 CGI) across 24 zero-charger districts vs Pune (90.4/100). |
+| **2:05 – 2:50** | **Pune 1km² Micro-Grid** | `/pune-grid` | Filter to Charging Deserts | 607 cells (516.18 km² statutory / 565.77 km² envelope); 1.65% direct, 4.94% <1 km reach; 293 severe deserts. |
+| **2:50 – 3:45** | **Samruddhi & Trip Simulator** | `/route-planner` | Select Nexon EV & dial temp to 42°C | 701 km corridor (644.3 km geodetic trace) has 0 mainline chargers; +18 min detour penalty per stop. |
+| **3:45 – 4:30** | **Clean Energy & Queuing** | `/grid-and-clean-energy` | Toggle Erlang-C & Solar Canopy tabs | Undersized stations saturate under peak arrival; 120 kWp Solar+BESS reaches ₹8.70/kWh vs ₹9.50 HT tariff. |
+| **4:30 – 5:00** | **MCLP Siting & 1-Click Dossier** | `/site-recommendations` | Click `Dossier` & show printable PDF | 23 candidate parcels (greedy MCLP, 0.00% empirical gap), SHA-256 Trust Register, printable brief. |
 
 ---
 
@@ -50,13 +50,13 @@
 ### [1:20 – 2:05] ACT III: 36-DISTRICT COMPOSITE GAP INDEX (CGI)
 > **[Action: Click Scene 3 or navigate to `/maharashtra`. Move mouse over the 36-district choropleth map. Show the live AHP slider.]**
 >
-> *"Here on the Maharashtra Intelligence module, we map all 36 revenue districts—resolving the historical Census 2011 merger by topologically partitioning Mumbai City from Mumbai Suburban at 19.00°N to align 100% with VAHAN 4 RTO divisions.*
+> *"Here on the Maharashtra Intelligence module, we map 35 Survey of India boundary polygons while harmonizing all 36 VAHAN 4 revenue districts (attributing Mumbai City vs Suburban at 19.00°N).*
 >
-> *Instead of relying on crude vehicle-to-charger ratios that ignore land area and demographics, we formulated the **Composite Gap Index (CGI)**:
+> *Instead of relying on crude vehicle-to-charger ratios that ignore land area and demographics, we formulated the **Composite Gap Index (CGI)** normalized to 0–100 (`35% EV ratio, 25% spatial density, 20% per-capita, 20% MoP policy deficit`):*
 >
 > $$\text{CGI}_i = w_1 \cdot \text{Gap}_{\text{Ratio}} + w_2 \cdot \text{Gap}_{\text{Spatial}} + w_3 \cdot \text{Gap}_{\text{PerCapita}} + w_4 \cdot \text{Gap}_{\text{Policy}}$$
 >
-> *The results expose alarming disparities: While mature metropolitan hubs like Pune and Mumbai display low deficits (CGI below 0.38), agricultural transit corridors in Buldhana, Washim, and Jalna exceed 0.85 CGI. Furthermore, our live **AHP Weight Tuner** allows policymakers to dynamically adjust criteria weights with a mathematically consistent pairwise matrix ($CR < 0.10$)."*
+> *The results expose stark statewide deficits (average **98.2 / 100**): **24 of 36 districts** have zero verified public chargers (**100 / 100 CGI**), while even Pune (**171,790 EVs / 38 points**, a 4,521:1 ratio) scores **90.4 / 100** critical gap. Our live **Weight Tuner** lets policymakers shift priorities smoothly with instant spatial recalculation."*
 
 ---
 
@@ -65,11 +65,11 @@
 >
 > *"Next, we evaluate urban compliance under **Clause 11(1)(a) of the Ministry of Power September 2024 Guidelines**, which mandates at least one public charging station in every 1 km × 1 km grid by 2030.*
 >
-> *We generated **607 metric 1 km² cells** across the 516 km² PMC and PCMC urban agglomerations. The ground truth is stark:*
+> *We evaluated **607 metric 1 km² cells** across the **516.18 km²** statutory PMC+PCMC municipal extent (**565.77 km²** UTM 43N fishnet polygon envelope). The ground truth is stark:*
 >
-> - *Only **10 cells (1.65%)** contain a direct operational fast charger.*
-> - *Only **20 cells (4.94%)** fall within a walkable 1 km service radius.*
-> - *Over **293 cells (48.3%)** are severe charging deserts where drivers must travel over 5 km through urban congestion.*
+> - *Only **10 cells (1.65%)** contain a verified direct public charger.*
+> - *Including **20 adjacent `<1 km` buffer cells**, just **30 cells (4.94%)** fall within a 1 km MoP Clause 11(1)(a) service catchment (**577 cells / 95.06% unserved**).*
+> - ***293 cells (48.3%)** are severe charging deserts (>5 km driving distance under 1.32× road circuity).*
 >
 > *Our engine models urban road network impedance using an empirical **1.32× circuity factor**, demonstrating that straight-line Euclidean distance dramatically underestimates actual travel times."*
 
@@ -96,18 +96,18 @@
 > *"A complete infrastructure platform must solve physical queue congestion and grid sustainability:*
 >
 > 1. *Using **$M/M/c/K$ Erlang-C Queuing Theory**, we prove that a standard 2-gun station mathematically breaks down into infinite wait times when peak traffic arrives at 10 EVs/hour. Our engine sizes candidate sites with at least **4 to 6 parallel dispensers** to keep queue wait times strictly under 10 minutes.*
-> 2. *To eliminate reliance on coal-powered grid electricity, our **Solar PV Canopy + BESS Modeler** co-locates 120 kWp solar canopies with 250 kWh battery storage, generating green power at an **LCOE of ₹3.45/kWh** compared to MSEDCL's commercial tariff of ₹9.50/kWh—yielding a 4.2-year payback and 34 tonnes of annual carbon abatement.*
-> 3. *Under India's Draft National Electricity Policy 2026, our **V2G Virtual Power Plant** module aggregates 10,000 parked EVs to inject **35 MW of peak shaving capacity** during the 6:00 PM – 9:30 PM grid deficit window.*
-> 4. *Finally, our **Freight Megawatt Charging (MCS)** module models 1.2 MW chargers for 40-tonne commercial e-trucks, saving logistics operators **₹14.8 Lakhs per truck annually**."*
+> 2. *To reduce coal-powered grid stress, our **Solar PV Canopy + BESS Modeler** evaluates rooftop/canopy solar paired with LFP storage at an **8.5% WACC Capital Recovery Factor**: a 120 kWp canopy with 250 kWh BESS delivers peak-shifted green energy at an **LCOE of ₹8.70/kWh** vs MSEDCL's ₹9.50/kWh commercial HT tariff—yielding a **7.2-year payback** and **140.3 tonnes** of annual CO₂ abatement.*
+> 3. *Under India's V2G grid-support concept, our **V2G Peak Shaving** model aggregates 15% of 52,890 Pune 4W EVs (7,934 enrolled cars) to inject **11.7 MW of peak shaving capacity** (35.2 MWh dispatchable) during evening deficits.*
+> 4. *Finally, our **Freight Megawatt Charging (MCS)** model sizes **1.2 MW** depots along the 701 km corridor (8 hubs spaced every 100 km), modeling **101.3 MWh/day** for 250 daily heavy e-trucks and saving **6,847 tonnes of CO₂ annually**."*
 
 ---
 
 ### [4:30 – 5:00] ACT VII: MCLP OPTIMIZATION, DATA TRUST & 1-CLICK DOSSIER
 > **[Action: Navigate to `/site-recommendations`. Click the `📄 Dossier` button in the top navbar to open the printable executive whitepaper.]**
 >
-> *"To synthesize all this intelligence into actionable infrastructure, our engine solves the **Maximal Covering Location Problem (MCLP)** via integer linear programming with a provable **0.00% integrality gap**, selecting 23 optimal candidate parcels connected to high-voltage 33kV substations.*
+> *"To synthesize all this intelligence into actionable infrastructure, our engine solves the **Maximal Covering Location Problem (MCLP)** via a greedy saturation heuristic across 23 preliminary candidate parcels—empirically verified via exact combinatorial enumeration at **0.00% optimality gap** across our benchmark scenarios.*
 >
-> *Crucially, every single number in this platform is backed by our **Unified Data Trust Register** (`/data-management`), tracking publisher provenance and **SHA-256 cryptographic checksums** across all 22 official Government of India datasets—zero hallucinations, zero fabricated synthetic points.*
+> *Crucially, every dataset is catalogued in our **Trust & Provenance Register** (`/data-management`), tracking official sources, publication dates, **SHA-256 digests**, and explicit epistemic classifications (`Observed`, `Calculated`, `Modelled`, `Scenario`, `Preliminary Suitability`).*
 >
 > *And with one click on **'Export Dossier'**, any municipal commissioner or highway planner can immediately print or export a publication-ready **Technical Feasibility Whitepaper** complete with MoP compliance scorecards and geodetic parcel coordinates.*
 >

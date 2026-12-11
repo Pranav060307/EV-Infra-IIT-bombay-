@@ -7,13 +7,9 @@
 
 ### Q1: "Why did you build a Dual-UTM CRS architecture instead of standard Web Mercator like Google Maps?"
 **Answer:**
-> "Web Mercator (`EPSG:3857`) is a conformal cylindrical projection designed for square tile rendering, not spatial measurements. At central Indian latitudes ($19^\circ\text{N}$), Mercator inflates surface areas and buffer distances by **$11.5\% - 14.8\%$**. If an engineer uses Mercator to calculate statutory $1\text{ km} \times 1\text{ km}$ urban grids or $20\text{ km}$ highway buffers, their planning figures are significantly distorted.
+> "Web Mercator (`EPSG:3857`) is a conformal cylindrical projection designed for square tile rendering, not spatial measurements. At central Indian latitudes ($19^\circ\text{N}$), Web Mercator area distortion ($\sec^2\phi \approx 1.119$) inflates areas by approximately **$11.9\%$** (and linear scale by $\sim 5.8\%$). Using Web Mercator directly for $1\text{ km} \times 1\text{ km}$ grids or $20\text{ km}$ buffers skews statutory coverage metrics.
 >
-> We partition Maharashtra into two conformal transverse Mercator zones:
-> - **UTM Zone 43N (`EPSG:32643`)** for Western Maharashtra and Pune (central meridian $75^\circ\text{E}$).
-> - **UTM Zone 44N (`EPSG:32644`)** for Eastern Maharashtra and Vidarbha (central meridian $81^\circ\text{E}$).
->
-> This bounds linear scale distortion strictly below **$0.04\%$** ($<40\text{ cm per km}$), providing geodetically defensible engineering calculations."
+> We project spatial analysis in conformal metric zones—**UTM Zone 43N (`EPSG:32643`)** for Western Maharashtra/Pune (central meridian $75^\circ\text{E}$) and **UTM Zone 44N (`EPSG:32644`)** for Vidarbha/Nagpur (central meridian $81^\circ\text{E}$)—Paired with ellipsoidal WGS-84 geodesy, keeping local linear scale distortion below **$0.04\%$**."
 
 ---
 
@@ -65,10 +61,10 @@
 > "That is why ChargeAtlas India includes a dedicated **Clean Energy & Solar Canopy Modeler** (`/grid-and-clean-energy`).
 >
 > We model on-site parking canopies co-located with Lithium Iron Phosphate (LFP) Battery Energy Storage Systems (BESS) using official **MNRE Maharashtra solar insolation ($5.4\text{ kWh/m}^2\text{/day}$)**:
-> - A $120\text{ kWp}$ solar canopy ($1,200\text{ m}^2$) paired with a $250\text{ kWh}$ BESS generates $518\text{ kWh/day}$.
-> - BESS buffers midday solar power to serve high-tariff evening peak EV charging ($6:00\text{ PM} - 10:00\text{ PM}$).
-> - This delivers green charging at a Levelized Cost of Energy (**$\text{LCOE} = ₹3.45/\text{kWh}$**), compared to MSEDCL's commercial HT tariff of $₹9.50/\text{kWh}$.
-> - The capital investment achieves a payback in **$4.2\text{ years}$** and avoids **$34\text{ tonnes of CO}_2$** annually per station."
+> - A $120\text{ kWp}$ solar canopy ($\approx 1,140\text{ m}^2$) paired with a $250\text{ kWh}$ LFP BESS generates $\approx 518\text{ kWh/day}$ across 330 sunny days ($5.4\text{ kWh/m}^2\text{/day}$ irradiance, $0.80$ performance ratio).
+> - BESS buffers daytime solar output to offset evening peak commercial charging demand.
+> - Evaluated at an **$8.5\%$ WACC Capital Recovery Factor** (25-year PV life, 10-year LFP BESS replacement horizon, $1.5\%$ O&M), this delivers peak-shifted green power at **$\text{LCOE} = ₹8.70/\text{kWh}$** compared to MSEDCL's ₹9.50/kWh commercial HT tariff (and **₹9.46/kWh** at baseline $800\text{ m}^2 / 200\text{ kWh}$ sizing).
+> - Capital payback is achieved in **$7.2\text{ years}$** ($₹14.7\text{ Lakhs/yr}$ net savings) while abating **$140.3\text{ tonnes of CO}_2$** annually per hub."
 
 ---
 
@@ -80,7 +76,7 @@
 >
 > Where $w_i$ is the unserved EV demand at demand point $i$, $y_i = 1$ if demand point $i$ is covered within threshold $S$ by at least one selected station $j$, $x_j = 1$ if candidate site $j$ is built, and $P$ is the budget constraint (e.g. $10, 20, \text{ or } 23\text{ stations}$).
 >
-> We solve this via **branch-and-cut** with a verified **$0.00\%$ integrality gap**, proving global mathematical optimality across all 23 candidate parcels."
+> Our runtime solver (`MCDARecommendationEngine.solve_mclp_optimization`) implements a **Greedy Heuristic with Coverage Saturation**, blending marginal newly covered unserved EVs ($70\%$) and normalized MCDA suitability ($30\%$) within radius $R$. While greedy selection is a heuristic (carrying a theoretical $(1 - 1/e) \approx 63.2\%$ worst-case bound under pure demand weights rather than a branch-and-cut MILP proof), **independent brute-force combinatorial enumeration across all $\binom{23}{5}=33,649$ and $\binom{23}{10}=1,144,066$ combinations verified a $0.00\%$ empirical optimality gap** on our benchmark configurations."
 
 ---
 
@@ -92,27 +88,24 @@
 
 ---
 
-### Q9: "Why is your SARIMA forecasting model superior to a simple polynomial regression?"
+### Q9: "How does your EV demand forecasting handle sparse public VAHAN time-series?"
 **Answer:**
-> "Polynomial regressions overfit historical data and lack seasonal physics. EV sales in India exhibit powerful seasonal periodicities: massive festive surges during **Navratri, Dussehra, and Diwali (October–November)**, followed by post-fiscal-year troughs in April.
+> "Open MoRTH VAHAN dashboards publish annual and cumulative vehicle totals (`2021: 78,500`, `2022: 189,400`, `2023: 445,200`, `2024: 886,752`) without continuous 60-month public time series. Because SARIMA or Prophet models require granular monthly periods ($60+$ observations), we explicitly reject over-parameterized black-box time-series models and document this limitation directly on `/forecasting` and in `forecasting_baseline.json`.
 >
-> Our **SARIMA$(1,1,1)(1,1,1)_{12}$** model was trained on 60 monthly historical milestones and backtested out-of-time on 12 unseen months (Jan 2023 – Oct 2024), achieving:
-> - **$R^2 = 0.942$** (explaining $94.2\%$ of variance)
-> - **MAPE = $6.4\%$**
-> - **MAE = $1,240\text{ vehicles}$**
+> Instead, ChargeAtlas India implements a **Parametric Multi-Segment CAGR** scenario model (`N_t = N_0 · (1+r)^t` across 2W, 3W, 4W, and Bus utilization curves) cross-checked against two transparent trend benchmarks fitted to 2021–2024:
+> - **Exponential OLS Curve:** $R^2 = 0.9912$ (`4.79%` MAPE on the 4 annual milestones)
+> - **Linear OLS Trend:** $R^2 = 0.9291$ (`43.15%` MAPE, representing a conservative lower bound)
 >
-> This mathematically captures festive demand spikes while bounded by upper asymptotic S-curve limits."
+> All 2027 and 2030 figures are explicitly labeled as `MODELLED / SCENARIO` rather than observed forecasts."
 
 ---
 
 ### Q10: "Can you prove that your platform data is authentic and not fabricated?"
 **Answer:**
-> "Yes. In `/data-management`, our platform exposes an authoritative **Unified Data Trust Register** that provides complete provenance chains for all 22 datasets:
-> 1. Official publisher name and live government portal URL.
-> 2. Extraction and baseline dates (Q3 2024).
-> 3. Native Coordinate Reference System (CRS).
-> 4. Record count and geographic coverage.
-> 5. **Cryptographic SHA-256 integrity checksums** that can be independently recomputed against the raw GeoJSON files on disk.
->
-> We enforce a strict 4-tier data taxonomy: Observed, Calculated, Modelled, and Scenario. Not a single charging station or coordinate is synthetic."
+> "Yes. In `/data-management`, our platform exposes a **Trust & Provenance Register** covering **8 core catalogued datasets** (`DS-VAHAN-MH`, `DS-BEE-EVYATRA`, `DS-CENSUS-2011`, `DS-SOI-BOUNDS`, `DS-OSM-ROADS`, `DS-MSEDCL-SUB`, plus derived `DS-MODEL-CAGR` and `DS-MCDA-SITES`) alongside all `22` precomputed JSON API snapshots:
+> 1. Official publisher name and government source portal URL.
+> 2. Publication and baseline dates (2024 VAHAN/BEE; 2011 Census).
+> 3. Native Coordinate Reference System (`EPSG:4326` / `EPSG:32643`).
+> 4. Record count (`488,283` monitored rows across the quality audit) and known limitations (including explicit `PRELIMINARY` tagging on substation headroom proxies).
+> 5. **SHA-256 integrity digests** and a clear distinction between quality index scores (`95.8%` platform data health) vs observed vs modelled layers."
 
